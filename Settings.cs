@@ -30,7 +30,7 @@ public sealed partial class Shell
         Btn("停用所有电源计划",DisableAll,"alert","power",174,39).Into(power,1);
         Card(power,18).M(0,15).Into(panel);
         var foot=Cols(-1,0,-1);
-        H(new Brand(28),T("私人定制   v1.4.0",13,Muted).M(9)).Into(foot);
+        H(new Brand(28),T("私人定制   v1.5.0",13,Muted).M(9)).Into(foot);
         Btn("退出程序",Quit,"muted","exit",111,36,13).Into(foot,2);
         foot.M(5,17,0,0).Into(panel);
         return panel;
@@ -42,8 +42,8 @@ public sealed partial class Shell
         var stack=V();
         var head=Cols(-1,0,-1);
         IconBox("mail",Blue,"#EDF5FF",42).M(0,0,13).Into(head);
-        V(T("晚上 9 点后关机失败通知",15,Ink,true),T("每天晚上 9 点起至午夜只发一次，顺延、取消或锁屏不发信。",12,Muted).M(0,4)).Into(head,1);
-        var enabled=Switch(old.Enabled,_=>{},"启用失败邮件").Into(head,2);
+        V(T("每晚 11 点未关机提醒",15,Ink,true),T("到点仍开机就发一封。锁屏、顺延、取消或没有关机计划也提醒。",12,Muted).M(0,4)).Into(head,1);
+        var enabled=Switch(old.Enabled,_=>{},"启用未关机邮件").Into(head,2);
         Card(head,16).Into(stack);
         var form=V();
         var from=Input(old.Account,"发件邮箱");
@@ -97,7 +97,7 @@ public sealed partial class Shell
                 var m=Read(false);db.Mail=m;
                 if(!Save()){db.Mail=old;Print("配置无法保存，请检查文件权限。",true);return;}
                 secret.Clear();label.Text=m.Secret==""?"邮箱授权码":"邮箱授权码（已保存，留空沿用）";
-                Print("邮箱设置已保存。"+(m.Enabled?"已开启失败通知。":"失败通知已关闭。"));
+                Print("邮箱设置已保存。"+(m.Enabled?"已开启未关机提醒。":"未关机提醒已关闭。"));
             }catch(Exception ex){Print(MailOptions.Reason(ex),true);}
         },"main","check",135,41).M(12).Into(buttons,2);
         buttons.M(0,17).Into(form);

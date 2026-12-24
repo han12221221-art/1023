@@ -9,7 +9,7 @@ internal sealed partial class RegionEditor
     static readonly string[] Tips={
         "移动选区 · 也可拖动文字和箭头","矩形标记","椭圆标记","箭头","画笔","添加文字","马赛克 · 框选打码","颜色与线宽",
         "撤销  Ctrl + Z","重做  Ctrl + Y","滚动截图 · 先拼接再标记","另存为  Ctrl + S","置顶并复制  P","取消  Esc","完成并复制  Enter",
-        "在本机提取文字","中英原位翻译 · 优先本机处理","智能修图 · 发送前会确认","直接复制全部译文","更换中英翻译方向","选择其他语言 · 手动联网"};
+        "在本机提取文字","中英原位翻译 · 优先本机处理","智能修图 · 发送前会确认","直接复制全部译文","更换中英翻译方向","AI 精准翻译 · 点击发送原文到 DeepSeek，可能计费"};
     int S(double n)=>(int)Math.Round(n*scale);
     static GraphicsPath Round(D.Rectangle rect,int r)
     {
@@ -102,6 +102,7 @@ internal sealed partial class RegionEditor
             }
         }
         g.Restore(clip);
+        if(readLayer!=null){DrawReading(g,monitor);g.Restore(saved);return;}
         using var border=new D.Pen(turquoise,Math.Max(2,S(2)));
         g.DrawRectangle(border,area);
         if(!extended&&tool==CutTool.Move){
@@ -169,14 +170,14 @@ internal sealed partial class RegionEditor
     {
         string caption=id switch{
             BarItem.Read=>"提取文字",BarItem.Translate=>HasTranslation?(compareOriginal?"看译图":"看原图"):"翻译文本",
-            BarItem.Retouch=>"智能修图",BarItem.CopyTranslation=>"复制译文",BarItem.Language=>pair=="en_zh"?"转为英文":"转为中文",_=>"更多语言"};
+            BarItem.Retouch=>"智能修图",BarItem.CopyTranslation=>"复制译文",BarItem.Language=>pair=="en_zh"?"转为英文":"转为中文",_=>"AI 精准翻译"};
         var bounds=cell;bounds.Inflate(-S(2),-S(1));
         var tint=id switch{BarItem.Retouch=>D.Color.FromArgb(118,72,205),BarItem.Translate=>D.Color.FromArgb(0,143,122),_=>D.Color.FromArgb(30,101,207)};
         Tile(g,bounds,S(7),hover==id?D.Color.FromArgb(34,tint):D.Color.FromArgb(12,tint));
         using var fg=new D.SolidBrush(dark);
         using var center=new D.StringFormat{LineAlignment=D.StringAlignment.Center,Alignment=D.StringAlignment.Center,FormatFlags=D.StringFormatFlags.NoWrap};
         var font=cell.Width<S(119)?smallFont:uiFont;
-        if(cell.Width>=S(114)){
+        if(cell.Width>=S(114)&&id!=BarItem.Precise){
             var state=g.Save();
             g.TranslateTransform(cell.Left+cell.Width/2-S(36),cell.Top+cell.Height/2);
             g.ScaleTransform(scale*.85f,scale*.85f);
@@ -199,7 +200,7 @@ internal sealed partial class RegionEditor
                 Line(-9,-5,1,-5);Line(-4,-8,-4,-5);Poly(new(-1,-5),new(-4,1),new(-9,5));Line(-7,-2,-2,3);
                 Poly(new(0,8),new(5,-3),new(10,8));Line(2,4,8,4);break;
             case BarItem.CopyTranslation:g.DrawRectangle(p,-4,-4,11,12);Poly(new(-7,4),new(-7,-8),new(3,-8));break;
-            case BarItem.OtherLanguage:g.DrawEllipse(p,-8,-8,16,16);g.DrawEllipse(p,-4,-8,8,16);Line(-8,0,8,0);break;
+            case BarItem.Precise:g.DrawEllipse(p,-8,-8,16,16);g.DrawEllipse(p,-4,-8,8,16);Line(-8,0,8,0);break;
             case BarItem.Retouch:
                 Poly(new(-2,-7),new(0,-2),new(6,0),new(0,2),new(-2,8),new(-4,2),new(-9,0),new(-4,-2),new(-2,-7));
                 Line(6,-9,6,-5);Line(4,-7,8,-7);break;

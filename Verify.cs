@@ -11,7 +11,7 @@ internal static partial class Verify
             if(!ok)throw new Exception(name);
             output.WriteLine($"PASS  {++passed}  {name}");output.Flush();
         }
-        Tests(Assert);PersonalTests(Assert);
+        Tests(Assert);PersonalTests(Assert);NewChecks(Assert);
         var sample=new Config();
         var win=new Shell(sample,true);
         void Draw(Window w,string name)
@@ -28,6 +28,8 @@ internal static partial class Verify
             Assert(bmp.PixelWidth>300&&bmp.PixelHeight>200,"Render "+name);
         }
         Draw(win,"first-page");
+        Draw(win.KeyDialog(),"api-key");
+        Draw(new Alarm(new Plan{Job=Job.关机,Due=DateTime.Now.AddMinutes(3)},false,_=>{},true,true),"retry-warning");
         Assert(win.TestOpenPage()==7,"start at toolbox");
         ToolTests(dir,Assert,Draw);
         LanguageTests(dir,Assert);
@@ -54,7 +56,7 @@ internal static partial class Verify
         Assert(win.Title=="私人定制","product name");
         var note=win.NoteEditor(sample.Notes[0],0);
         Draw(note,"timed-memo");
-        Assert(new[]{"时间点","全天","仅一次","每天","每周","每月","上午","下午"}.All(Choices(note).Contains),"memo time, date and repeat choices");
+        Assert(new[]{"时间点","全天","仅一次","每周","每月","上午","下午"}.All(Choices(note).Contains)&&!Choices(note).Contains("每天"),"memo time, date and repeat choices");
         win.OpenForTest(6);
         Assert(new[]{"四象限","列表","全部","今日","本周","本月"}.All(Choices(win).Contains),"memo top filters");
         Draw(win.MemoAlert(sample.Notes[0],now),"memo-alert");
@@ -81,7 +83,14 @@ internal static partial class Verify
         Assert(!new[]{"休眠","睡眠","注销","工作日","每年","每月","30 秒","1 分钟","10 分钟"}.Any(actions.Contains),"power editor excludes old options");
         var dates=win.Editor(null,true);
         Draw(dates,"date");
-        Assert(Choices(dates).Contains("每年")&&!Choices(dates).Contains("工作日"),"agenda yearly, no workday choice");
+        Assert(new[]{"每周","每月","每年"}.All(Choices(dates).Contains)&&!new[]{"仅一次","每天","工作日"}.Any(Choices(dates).Contains),"agenda weekly monthly yearly only");
+        var idle=new Plan{Name="自动锁屏",Job=Job.锁屏,Repeat=Pattern.空闲,IdleMinutes=17};
+        Draw(win.Editor(idle),"idle-lock");
+        idle.Arm(now);sample.Plans.Clear();sample.Plans.Add(idle);win.OpenForTest(0);Draw(win,"idle-home");
+        sample.Plans.Clear();sample.Plans.Add(a);
+        Draw(win.MonitorSheet(new[]{new DesktopScreen("外接显示器","DISPLAY1","test",5,new IntPtr(1))}),"monitor-test");
+        win.OpenForTest(7);
+        Assert(new[]{"屏幕录制","提取文字","关闭本地屏幕","开启屏幕"}.All(Choices(win).Contains)&&!Choices(win).Contains("滚动截图"),"recorder and local display controls replace separate scrolling tile");
         var import=win.ImportWindow();
         Draw(import,"import");
         Assert(Choices(import).Contains("QQ 邮箱直连")&&Choices(import).Contains("本地 .ics 文件"),"QQ and file import entries");

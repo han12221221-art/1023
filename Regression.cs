@@ -96,12 +96,12 @@ internal static partial class Verify
         check(Enumerable.Range(0,24).All(h=>Fmt.Hour24(Fmt.Hour12(h),h>=12)==h),"12h conversion roundtrip");
         check(Fmt.Clock(now.Date)=="上午 12:00"&&Fmt.Clock(now.Date.AddHours(12))=="下午 12:00","midnight noon notation");
         cfg.Mail.Enabled=true;
-        check(!cfg.ReserveFailure(Job.关机,due.AddSeconds(-1)),"no mail before 9 pm");
-        check(!cfg.ReserveFailure(Job.重启,due)&&!cfg.ReserveFailure(Job.锁屏,due),"only shutdown triggers failure mail");
-        check(cfg.ReserveFailure(Job.关机,due),"first mail at 9 pm");
+        var night=due.Date.AddHours(23);
+        check(!cfg.ReserveNight(night.AddSeconds(-1)), "no mail before 11pm");
+        check(cfg.ReserveNight(night), "11pm check independent of plans");
         var restored=JsonSerializer.Deserialize<Config>(JsonSerializer.Serialize(cfg))!;
-        check(!restored.ReserveFailure(Job.关机,due.AddHours(2)),"no duplicates across restarts");
-        check(!restored.ReserveFailure(Job.关机,due.Date.AddDays(1))&&restored.ReserveFailure(Job.关机,due.AddDays(1)),"new mail window next evening");
+        check(!restored.ReserveNight(night.AddSeconds(30)), "no duplicates across restarts");
+        check(!restored.ReserveNight(night.AddDays(1).AddMinutes(1))&&restored.ReserveNight(night.AddDays(1)), "no late notification");
         CalendarTests(check);
         var timer=new Pomodoro();timer.Begin(false,25,now);timer.Toggle(now.AddMinutes(5));
         check(timer.Left(now.AddHours(2))==1200&&!timer.Tick(now.AddHours(3),cfg),"pomodoro holds remaining time");

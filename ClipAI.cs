@@ -28,7 +28,23 @@ internal static class ClipAI
         finally{CryptographicOperations.ZeroMemory(raw);}
     }
     internal static async Task<string> LocalRead(D.Bitmap picture)=>
-        (await LocalLanguage.Recognize(picture,false,CancellationToken.None)).Text;
+        (await LocalLanguage.Recognize(picture,CancellationToken.None)).Text;
+    internal static async Task<string> Probe(string stored,CancellationToken token,HttpClient? client=null)
+    {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        using var req=new HttpRequestMessage(HttpMethod.Get,"https://api.deepseek.com/models");
+        req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",Reveal(stored));
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        using var res=await (client??http).SendAsync(req,timeout.Token);
+        if(!res.IsSuccessStatusCode)throw new InvalidDataException((int)res.StatusCode switch{
+            401 or 403=>"密钥无效或没有权限。",402=>"账户余额不足。",429=>"访问过于频繁，请稍后再试。",
+            _=>"服务暂不可用（HTTP "+(int)res.StatusCode+"）。"});
+        using var json=JsonDocument.Parse(await res.Content.ReadAsStringAsync(timeout.Token));
+        var models=json.RootElement.GetProperty("data").EnumerateArray();
+        bool flash=models.Any(m=>m.TryGetProperty("id",out var id)&&id.GetString()=="deepseek-flash");
+        return "连接成功 · "+watch.ElapsedMilliseconds+" 毫秒"+(flash?" · 已验证密钥，模型列表含 Flash。":" · 未在模型列表中找到 Flash。");
+    }
     internal static string Payload(CloudJob job,string input,D.Bitmap? image,string target)
     {
         string prompt=job switch {
@@ -75,7 +91,7 @@ internal static class ClipAI
     }
 }
 
-// The only outbound action is the explicitly labelled send button in this window.
+// No network access unless a user selected an AI command or the explicit test.
 internal sealed class PictureAssistant:Sheet
 {
     readonly Config config;
@@ -88,23 +104,22 @@ internal sealed class PictureAssistant:Sheet
     readonly CancellationTokenSource stop=new();
     readonly CloudJob job;
     bool closed,busy;
-    Button? retry;
-    bool lastWasTess;
+    internal string Direction=>mode.SelectedIndex==1?"zh_en":"en_zh";
     internal bool RequestSettings {get;private set;}
     internal List<Mark> Edits {get;private set;}=new();
     internal bool Copied {get;private set;}
     internal LocalReading? Reading {get;private set;}
     internal string OverlayText {get;private set;}="";
     Button? overlay;
-    internal PictureAssistant(Config db,D.Bitmap photo,CloudJob job,bool testing=false,LocalReading? previous=null):base(job==CloudJob.Read?"提取文字":job==CloudJob.Translate?"更多语言 · DeepSeek":"智能修图",job==CloudJob.Read?"ocr":job==CloudJob.Translate?"translate":"spark",560,true)
+    internal PictureAssistant(Config db,D.Bitmap photo,CloudJob job,bool testing=false,LocalReading? previous=null,string direction="",bool explicitSend=false):base(job==CloudJob.Read?"提取文字":job==CloudJob.Translate?"AI 精准翻译":"智能修图",job==CloudJob.Read?"ocr":job==CloudJob.Translate?"translate":"spark",560,true)
     {
         this.job=job;this.photo=photo;config=db;ShowInTaskbar=false;
         bool edit=job==CloudJob.Retouch;
         var bar=Cols(0,-1);
         header=T(edit?"请描述要处理的内容":job==CloudJob.Translate?"识别原文后可修改":"本机识别结果",14,Ink,true).Into(bar);
         if(job!=CloudJob.Read){
-            foreach(var name in edit?new[]{"打马赛克","消除杂物"}:new[]{"日语","韩语","繁体中文","法语","德语","简体中文","英文"})mode.Items.Add(name);
-            mode.SelectedIndex=0;mode.Into(bar,1);
+            foreach(var name in edit?new[]{"打马赛克","消除杂物"}:new[]{"英译中","中译英"})mode.Items.Add(name);
+            mode.SelectedIndex=edit?0:(direction=="zh_en"||direction==""&&previous!=null&&LocalLanguage.Pair(previous.Lines)=="zh_en"?1:0);mode.Into(bar,1);
         }
         bar.Into(Form);
         textField=new TextBox{Text=edit?"遮住手机号码、邮箱地址和账号":"",AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,Height=edit?96:174,
@@ -116,9 +131,6 @@ internal sealed class PictureAssistant:Sheet
         if(job==CloudJob.Translate)sendImage.M(0,14).Into(Form);
         note=Wrap("",13,Muted);note.MinHeight=44;note.M(0,10).Into(Form);
         var buttons=Cols(-1,0,-1,-1);
-        if(job==CloudJob.Read&&LocalLanguage.Available){
-            retry=Btn("切换识别引擎",()=>ReadLocal(!lastWasTess),"link","restart",137,38,13).Into(bar,1);
-        }
         if(string.IsNullOrEmpty(db.DeepSeekSecret))
             Btn("设置密钥",()=>{RequestSettings=true;Close();},"link","settings",100,38,13).Into(buttons);
         else if(job==CloudJob.Translate){
@@ -132,7 +144,7 @@ internal sealed class PictureAssistant:Sheet
             },"link","translate",111,38,13).Into(buttons);
             overlay.IsEnabled=false;
         }
-        send=Btn(edit?"发送选区并处理":job==CloudJob.Read?"发送图片识字":"发送并翻译",Cloud,"outline","spark",159,40,13);
+        send=Btn(edit?"发送选区并处理":job==CloudJob.Read?"AI 重新识别":"AI 精准翻译",Cloud,"outline","spark",159,40,13);
         send.Into(buttons,2);
         copy=Btn(edit?"返回截图":"复制文本",()=>{if(edit)Close();else CopyText();},"main",edit?"prev":"check",120,40,13);
         textField.PreviewKeyDown+=(_,e)=>{
@@ -144,10 +156,12 @@ internal sealed class PictureAssistant:Sheet
         sendImage.Checked+=(_,_)=>RefreshConsent();sendImage.Unchecked+=(_,_)=>RefreshConsent();
         Closed+=(_,_)=>{closed=true;stop.Cancel();};
         if(edit||testing){RefreshConsent();return;}
-        if(job==CloudJob.Translate&&previous!=null){
-            Reading=previous;textField.Text=previous.Text;RefreshConsent();return;
+        if(previous!=null){
+            Reading=previous;textField.Text=previous.Text;RefreshConsent();
+            if(explicitSend&&!string.IsNullOrEmpty(db.DeepSeekSecret))ContentRendered+=(_,_)=>Cloud();
+            return;
         }
-        Loaded+=(_,_)=>ReadLocal(job==CloudJob.Translate);
+        Loaded+=(_,_)=>ReadLocal();
     }
     async void CopyText(string? selected=null)
     {
@@ -160,20 +174,20 @@ internal sealed class PictureAssistant:Sheet
         if(ok){Copied=true;Close();return;}
         SetBusy(false);note.Text="剪贴板被占用，请再点一次复制文本。";
     }
-    async void ReadLocal(bool useTesseract)
+    async void ReadLocal()
     {
         if(closed||busy)return;
         SetBusy(true);note.Text="正在本机识别…";
         try{
             using var snapshot=(D.Bitmap)photo.Clone();
-            var reading=await Task.Run(()=>LocalLanguage.Recognize(snapshot,useTesseract,stop.Token));
+            var reading=await Task.Run(()=>LocalLanguage.Recognize(snapshot,stop.Token));
             if(closed)return;
-            Reading=reading;textField.Text=reading.Text;lastWasTess=reading.Tesseract;
-            header.Text=(lastWasTess?"Tesseract":"Windows")+" · 本机识别";
-            if(retry!=null)retry.Content=H(Ico("restart",15),T(lastWasTess?"换用 Windows":"换用 Tesseract",13,Blue).M(6));
+            Reading=reading;textField.Text=reading.Text;
+            header.Text="Tesseract · 本机识别";
+            if(job==CloudJob.Translate)mode.SelectedIndex=LocalLanguage.Pair(reading.Lines)=="zh_en"?1:0;
             sendImage.IsChecked=job==CloudJob.Read;
             RefreshConsent();
-            if(reading.Text.Length==0)note.Text="未识别到文字，可切换引擎或手动选择云端识别。\n"+note.Text;
+            if(reading.Text.Length==0)note.Text="未识别到文字，可手动选择 AI 识别。\n"+note.Text;
         }catch{if(!closed)note.Text="本机识别暂不可用，请改选清晰区域。";}
         finally{if(!closed)SetBusy(false);}
     }
@@ -182,11 +196,11 @@ internal sealed class PictureAssistant:Sheet
     {
         bool image=sendImage.IsChecked==true;
         note.Text=string.IsNullOrEmpty(config.DeepSeekSecret)?"本机识别和中英互译无需密钥。只有使用云端功能才需要设置密钥。":
-            "只有点击右下方的发送按钮，才会将"+(image?(job==CloudJob.Read?"当前选区图片":"当前选区图片和上方文字"):"上方文字（不含图片）")+"发给 DeepSeek，可能产生费用。";
+            "点击「"+(job==CloudJob.Read?"AI 重新识别":job==CloudJob.Translate?"AI 精准翻译":"发送选区并处理")+"」才会将"+(image?(job==CloudJob.Read?"当前选区图片":"当前选区图片和上方文字"):"上方文字（不含图片）")+"发给 DeepSeek，可能产生费用。";
         send.IsEnabled=!busy&&!string.IsNullOrEmpty(config.DeepSeekSecret);
     }
     void SetBusy(bool v){
-        busy=v;if(retry!=null)retry.IsEnabled=!v;send.IsEnabled=!v&&!string.IsNullOrEmpty(config.DeepSeekSecret);
+        busy=v;send.IsEnabled=!v&&!string.IsNullOrEmpty(config.DeepSeekSecret);
         copy.IsEnabled=!v;textField.IsReadOnly=v;mode.IsEnabled=!v;
         sendImage.IsEnabled=!v&&job==CloudJob.Translate;
     }
@@ -197,7 +211,7 @@ internal sealed class PictureAssistant:Sheet
         string content=job==CloudJob.Read?"":textField.Text.Trim();
         if((!attach||job==CloudJob.Retouch)&&content.Length==0){note.Text="请先输入文字或选择发送图片。";return;}
         if(job==CloudJob.Retouch)content=mode.SelectedItem+"，需要定位的区域为："+content;
-        string target=mode.SelectedItem?.ToString()??"";
+        string target=Direction=="zh_en"?"英文":"简体中文";
         if(overlay!=null)overlay.IsEnabled=false;
         SetBusy(true);note.Text="正在向 DeepSeek 请求处理，关闭窗口可取消等待。";
         try{
@@ -213,7 +227,13 @@ internal sealed class PictureAssistant:Sheet
             textField.Text=reply;
             if(job==CloudJob.Translate){
                 sendImage.IsChecked=false;
-                if(overlay!=null&&Reading?.Lines.Length>0)overlay.IsEnabled=true;
+                if(overlay!=null&&Reading?.Lines.Length>0){
+                    overlay.IsEnabled=true;
+                    if(reply.ReplaceLineEndings("\n").Split('\n').Length==Reading.Lines.Length){
+                        Edits=LocalLanguage.Layout(photo,Reading.Lines,reply.ReplaceLineEndings("\n").Split('\n'));
+                        if(Edits.Count>0){OverlayText=reply;Close();return;}
+                    }
+                }
             }
             header.Text=job==CloudJob.Read?"云端识别结果":"译文 · "+target;
             note.Text="已完成，可选择、编辑或复制文字。再次点击联网按钮会发送"+(sendImage.IsChecked==true?"图片":"文字")+"。";

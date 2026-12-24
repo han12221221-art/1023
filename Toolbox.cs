@@ -79,6 +79,37 @@ public sealed partial class Shell
         }catch{if(restore&&!quitting)Restore();Toast("请检查 Windows 截图工具是否可用。");}
         finally{waitingClip=false;}
     }
+    [StructLayout(LayoutKind.Explicit,Size=40)] // INPUT on Windows x64
+    struct KeyInput {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public ushort KeyCode;
+        [FieldOffset(12)] public uint Flags;
+    }
+    [DllImport("user32.dll")] static extern uint SendInput(uint count,KeyInput[] keys,int size);
+    async void RecordScreen()
+    {
+        if(simulated||waitingClip||capture!=null)return;
+        if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22621)){
+            Toast("系统录屏需要 Windows 11 和新版截图工具。");return;
+        }
+        bool restore=IsVisible;
+        waitingClip=true;
+        try{
+            if(restore)Hide();
+            await Task.Delay(230);
+            if(quitting)return;
+            if(Keyboard.Modifiers!=ModifierKeys.None)throw new InvalidOperationException();
+            // Invoke the same region picker as Win + Shift + R. The user still chooses Start.
+            static KeyInput Key(ushort vk,bool up=false)=>new(){Type=1,KeyCode=vk,Flags=up?2u:0u};
+            KeyInput[] keys={Key(0x5B),Key(0x10),Key(0x52),Key(0x52,true),Key(0x10,true),Key(0x5B,true)};
+            var sent=SendInput(6,keys,40);
+            if(sent!=6){
+                if(sent>0)SendInput(3,keys[3..],40);
+                throw new InvalidOperationException();
+            }
+        }catch{if(restore&&!quitting)Restore();Toast("请松开组合键，并检查 Windows 截图工具是否已更新。");}
+        finally{waitingClip=false;}
+    }
     void KeepPin(SD.Bitmap image,SD.Rectangle at)
     {
         var w=new PinnedImage(image,at);pins.Add(w);
@@ -111,7 +142,7 @@ public sealed partial class Shell
     }
     FrameworkElement ToolsHome()
     {
-        var pageRoot=Rows(212,53,0,12,0);
+        var pageRoot=Rows(202,51,0,12,0,86);
         var hero=new Grid();
         var cover=Card(hero);cover.Background=Grad("#EFF6FF","#D9EBFF",20);cover.BorderBrush=B("#C9E1FF");cover.Into(pageRoot);
         new ClipArt().Into(hero);
@@ -146,9 +177,15 @@ public sealed partial class Shell
             Card(b).Into(group,col);
         }
         Tool(first,0,"calc","计算器","打开 Windows 计算器","#146BF0","#E8F2FF",LaunchCalc);
-        Tool(first,2,"long","滚动截图","选定范围，向下滚动拼成长图","#008976","#DCF8F1",()=>BeginClip(EntryMode.Long,true));
-        Tool(second,0,"ocr","提取文字","在本机识别并复制图中文字","#8452CD","#F1EBFF",()=>BeginClip(EntryMode.Read,true));
+        Tool(first,2,"record","屏幕录制","Windows 录屏 · Win + Shift + R","#008976","#DCF8F1",RecordScreen);
+        Tool(second,0,"ocr","提取文字","原位选字 · 拖选后直接复制","#8452CD","#F1EBFF",()=>BeginClip(EntryMode.Read,true));
         Tool(second,2,"translate","截图翻译","中英离线互译 · 图片原位显示","#CB7213","#FFF1DC",()=>BeginClip(EntryMode.Translate,true));
+        var monitor=Cols(-1,0,-1,-1);
+        IconBox("monitor","#2467CC","#E6F1FF",38).M(0,0,12).Into(monitor);
+        V(T("本地显示器",15,Ink,true),T("仅控制已验证的实体屏幕，主机保持运行",12,Muted).M(0,4)).Align(HorizontalAlignment.Left).Into(monitor,1);
+        Btn("关闭本地屏幕",TurnOff,"outline","",125,37,13).Into(monitor,2);
+        Btn("开启屏幕",TurnOn,"soft","",93,37,13).M(9).Into(monitor,3);
+        var screenCard=Card(monitor,14);screenCard.M(0,12).Into(pageRoot,0,5);
         return pageRoot;
     }
     FrameworkElement CapturePrefs()
@@ -160,11 +197,12 @@ public sealed partial class Shell
           T(Conflict?"快捷键被占用，请先修改微信等程序的快捷键，或换一组。":"全局生效，Windows 原有的 Win + Shift + S 仍可使用。",12,Conflict?Red:Muted).M(0,4)).Align(HorizontalAlignment.Left).Into(row,1);
         Btn(Conflict?"重试 / 换键":db.CaptureShortcut==3?"已关闭":KeyName,ChooseShortcut,"outline","",150,36,13).Into(row,2);
         row.Sized(double.NaN,69).Into(group);Rule().Into(group);
-        var ai=Cols(-1,0,-1);
+        var ai=Cols(-1,0,-1,-1);
         IconBox("spark","#734FDA","#F2ECFF",37).M(0,0,14).Into(ai);
-        V(T("DeepSeek API Key",14,Ink,true),T("识字、中英翻译默认离线。仅手动确认后才向云端发送。",12,Muted).M(0,4))
+        V(T("DeepSeek API Key",14,Ink,true),T("默认离线处理。测试连接仅查询模型列表。",12,Muted).M(0,4))
             .Align(HorizontalAlignment.Left).Into(ai,1);
-        Btn(string.IsNullOrEmpty(db.DeepSeekSecret)?"设置密钥":"已配置 · 管理",EditKey,"outline","",150,36,13).Into(ai,2);
+        Btn("测试连接",()=>EditKey(true),"soft","play",112,36,13).M(0,0,9).Into(ai,2);
+        Btn(string.IsNullOrEmpty(db.DeepSeekSecret)?"设置密钥":"管理密钥",()=>EditKey(),"outline","",106,36,13).Into(ai,3);
         ai.Sized(double.NaN,69).Into(group);
         var card=Card(group);card.Padding=new(19,4,19,4);return card;
     }
@@ -195,14 +233,17 @@ public sealed partial class Shell
         },"main","check",146,39).Align(HorizontalAlignment.Right).M(0,16).Into(dlg.Form);
         dlg.ShowDialog();
     }
-    void EditKey()
+    void EditKey(bool probe=false){
+        var dlg=KeyDialog(probe);dlg.Owner=this;dlg.ShowDialog();
+    }
+    internal Sheet KeyDialog(bool probe=false)
     {
-        var dlg=new Sheet("DeepSeek API Key","spark",496){Owner=this,ShowInTaskbar=false};
+        var dlg=new Sheet("DeepSeek API Key","spark",496){ShowInTaskbar=false};
         var secret=new PasswordBox{MaxLength=512}.Tip("DeepSeek API Key");
-        var label=Wrap("本机识字和中英原位翻译无需密钥。其他语言、云端识字和智能修图仅在你确认后访问 api.deepseek.com，可能产生费用。密钥由 Windows 在本机加密保存。");
+        var label=Wrap("本机识字和中英原位翻译无需密钥。测试仅查询模型列表。手动选择 AI 识别、精准翻译或修图时才提交内容，可能产生费用。密钥由 Windows 在本机加密保存。");
         label.Into(dlg.Form);
         Field(string.IsNullOrEmpty(db.DeepSeekSecret)?"输入 API Key":"已保存，输入新密钥可替换",secret).M(0,15).Into(dlg.Form);
-        var bar=Cols(-1,0,-1);
+        var bar=Cols(0,-1,-1);
         void UpdateKey(bool clear){
             var old=db.DeepSeekSecret;
             try{
@@ -213,8 +254,30 @@ public sealed partial class Shell
             }catch{db.DeepSeekSecret=old;label.Text="请检查密钥是否完整，不要包含空格或换行。";label.Foreground=B(Red);}
         }
         if(!string.IsNullOrEmpty(db.DeepSeekSecret))Btn("清除密钥",()=>UpdateKey(true),"alert","trash",115).Into(bar);
+        var test=Btn("测试连接",()=>{},"outline","play",117,38,13).Align().M(0,0,10).Into(bar,1);
+        var stopTest=new System.Threading.CancellationTokenSource();
+        dlg.Closed+=(_,_)=>stopTest.Cancel();
+        test.Click+=async (_,_)=>{
+            if(simulated||!test.IsEnabled)return;
+            test.IsEnabled=false;
+            try{
+                var key=secret.Password.Length>0?ClipAI.Protect(secret.Password):db.DeepSeekSecret;
+                if(string.IsNullOrEmpty(key)){label.Text="请先填写密钥。";label.Foreground=B(Red);return;}
+                label.Foreground=B(Muted);label.Text="正在测试连接，仅验证密钥，不发送截图或文字…";
+                label.Text=await ClipAI.Probe(key,stopTest.Token);
+                label.Foreground=B(Teal);
+            }catch(Exception ex){
+                label.Foreground=B(Red);
+                label.Text=ex switch{InvalidDataException=>ex.Message,OperationCanceledException=>"连接超时，请检查网络。",
+                    ArgumentException=>"请检查密钥格式。",_=>"连接失败，请检查网络或重新输入密钥。"};
+            }finally{test.IsEnabled=true;}
+        };
         Btn("保存密钥",()=>UpdateKey(false),"main","check",124).Into(bar,2);
-        bar.M(0,18).Into(dlg.Form);dlg.Closed+=(_,_)=>secret.Clear();dlg.ContentRendered+=(_,_)=>secret.Focus();dlg.ShowDialog();
+        bar.M(0,18).Into(dlg.Form);dlg.Closed+=(_,_)=>secret.Clear();dlg.ContentRendered+=(_,_)=>{
+            if(probe&&!string.IsNullOrEmpty(db.DeepSeekSecret))test.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else secret.Focus();
+        };
+        return dlg;
     }
 }
 

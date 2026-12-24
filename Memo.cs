@@ -143,10 +143,11 @@ public sealed partial class Shell
         Stepper(hh,()=>12,()=>1).Into(time,2);
         T(":",21,Ink,true,true).Align().Into(time,3);
         Stepper(mm,()=>59).Into(time,4);
-        var modes=new[]{Pattern.仅一次,Pattern.每天,Pattern.每周,Pattern.每月};
-        var repeat=modes.Contains(note.Repeat)?note.Repeat:Pattern.仅一次;
+        var modes=new[]{Pattern.仅一次,Pattern.每周,Pattern.每月};
+        var repeat=note.Repeat;
         var message=Wrap("",12,Muted);
         var cycles=V(T("重复",13,Muted).M(0,0,0,7));
+        if(!modes.Contains(repeat))Wrap("原有重复方式为「"+repeat+"」，不重新选择则保留。",12,Teal).Into(cycles);
         Well(Selector(modes.Select(x=>x.ToString()).ToArray(),Array.IndexOf(modes,repeat),i=>{repeat=modes[i];SyncTime();})).Into(cycles);
         var kind=Well(Selector(new[]{"时间点","全天"},allDay?1:0,i=>{
             allDay=i==1;

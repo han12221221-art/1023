@@ -56,7 +56,7 @@ internal static partial class Verify
             words=Task.Run(()=>ClipAI.LocalRead(text)).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
             File.WriteAllText(Path.Combine(dir,"ocr-test.txt"),words);
         }catch(Exception ex){File.WriteAllText(Path.Combine(dir,"ocr-test.txt"),ex.GetType().Name+" "+ex.HResult);}
-        if(words.Length!=0)check(words.Contains("2026")||words.Contains("截图")||words.Contains("SCREEN"),"WinRT local OCR reads synthetic text");
+        if(words.Length!=0)check(words.Contains("2026")||words.Contains("截图")||words.Contains("SCREEN"),"Tesseract local OCR reads synthetic text");
         var payload=ClipAI.Payload(CloudJob.Translate,"Original",null,"简体中文");
         check(!payload.Contains("image_url")&&payload.Contains("Original")&&!payload.Contains("base64"),"translation in text-only mode has no picture");
         string body=ClipAI.Payload(CloudJob.Read,"",text,"");

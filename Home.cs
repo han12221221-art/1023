@@ -21,7 +21,7 @@ public sealed partial class Shell
             b.M(0,0,0,high?6:3).Into(high?side:lower);
         }
         int n=db.Plans.Count(p=>!p.Reminder);
-        double wanted=index switch{0=>536+Math.Clamp(n-1,0,2)*68,1=>645,2=>570,3=>560,4=>634,6=>626,ToolsPage=>558,_=>581};
+        double wanted=index switch{0=>536+Math.Clamp(n-1,0,2)*68,1=>645,2=>570,3=>560,4=>634,6=>626,ToolsPage=>632,_=>581};
         var work=SystemParameters.WorkArea;
         double factor=Math.Min(1,Math.Min((work.Height-28)/(wanted+2),(work.Width-28)/924));
         frame.Height=wanted; Width=Math.Floor(924*factor)+28; Height=Math.Floor((wanted+2)*factor)+28;
@@ -59,14 +59,24 @@ public sealed partial class Shell
         var detail=T("",14,"#536E92").M(0,10).Into(desc);detail.MaxWidth=312;
         var state=T("",14,Blue,true).M(0,8).Into(desc);
         var buttons=H().M(0,21).Into(desc);
+        bool idle=p?.IdleLock==true;
         if(on&&p!=null){
             Btn(paused?"恢复计时":"暂停计时",()=>engine.Pause(p,DateTime.Now),"main",paused?"play":"pause",118,41).Into(buttons);
-            Btn("仅取消本次",()=>engine.Change(p,Response.Skip,DateTime.Now,p.Serial),"outline","",112,41).M(11).Into(buttons);
+            if(idle)Btn("暂停 1 小时",PauseLocks,"outline","",112,41).M(11).Into(buttons);
+            else Btn("仅取消本次",()=>engine.Change(p,Response.Skip,DateTime.Now,p.Serial),"outline","",112,41).M(11).Into(buttons);
         } else {
             Btn(p==null?"新建计划":"启用计划",()=>{ if(p==null)EditPlan(null);else Enable(p,true); },"main",p==null?"plus":"power",125,42,15).Into(buttons);
-            Btn("预览提醒",()=>PreviewAlert(p),"outline","bell",115,42).M(11).Into(buttons);
+            Btn(idle?"锁屏设置":"预览提醒",()=>{if(idle)EditPlan(p);else PreviewAlert(p);},"outline","bell",115,42).M(11).Into(buttons);
         }
         live.Add(now=>{
+            if(p?.IdleLock==true){
+                clock.FontSize=p.IdleMinutes>9999?20:36;
+                clock.Text=p.IdleMinutes.ToString();action.Text="分钟  ·  空闲锁屏";
+                detail.Text=p.PauseForRemote?"检测到远程连接时暂停":"持续空闲后锁定 Windows";
+                state.Text=!on?"未启用":paused?"已暂停":LockLabel(p,now);
+                rim.Fraction=on?Math.Clamp(1-(p.Due-now).TotalMinutes/p.IdleMinutes,0,1):.78;
+                return;
+            }
             bool countdown=p?.Repeat==Pattern.倒计时;
             var tm=p==null?now.Date.AddHours(23.5):on?(paused?now.AddSeconds(p.Hold):p.Due):p.Start;
             string job=(p?.Job??Job.关机).ToString();
@@ -80,7 +90,7 @@ public sealed partial class Shell
         var line=Cols(-1,0,-1,-1).Into(root,0,1);
         T("我的计划",17,Ink,true).Into(line);
         Pill(plans.Count.ToString(),Blue,"#E5F0FF").Align(HorizontalAlignment.Left).M(9).Into(line,1);
-        if(on)Btn("预览提醒",()=>PreviewAlert(p),"link","bell",102,34,13).M(0,0,9).Into(line,2);
+        if(on&&!idle)Btn("预览提醒",()=>PreviewAlert(p),"link","bell",102,34,13).M(0,0,9).Into(line,2);
         Btn("添加计划",()=>EditPlan(null),"soft","plus",110,35).Into(line,3);
         var list=V();
         foreach(var plan in plans) PlanRow(plan,p==plan).M(0,0,0,8).Into(list);
@@ -105,7 +115,7 @@ public sealed partial class Shell
         V(T(p.Name,14,Ink,true).Tip(p.Name),T(p.Job+"  ·  "+p.Rule,12,Muted).M(0,2)).M(12,0,4).Align(HorizontalAlignment.Stretch).Into(row,1);
         var time=T(p.Clock,14,Ink,true).Into(row,2);
         var status=T(p.Enabled?p.Paused?"已暂停":"已启用":"未启用",13,p.Enabled?Teal:Muted).Into(row,3);
-        if(p.Enabled)live.Add(now=>{if(!p.Paused)status.Text=Fmt.Left(p,now);if(p.Changed)time.Text=Fmt.Clock(p.Due);});
+        if(p.Enabled)live.Add(now=>{if(!p.Paused)status.Text=p.IdleLock?LockLabel(p,now,true):Fmt.Left(p,now);if(!p.IdleLock&&p.Changed)time.Text=Fmt.Clock(p.Due);});
         Mini("edit","编辑计划",()=>EditPlan(p)).Into(row,4);
         Mini("trash","删除计划",()=>Delete(p)).Into(row,5);
         Switch(p.Enabled,v=>Enable(p,v),p.Enabled?"停用此计划":"启用此计划").M(10).Into(row,6);
@@ -114,8 +124,8 @@ public sealed partial class Shell
     }
     bool CheckConflict(Plan p)
     {
-        if(p.Reminder||!p.Enabled)return true;
-        var other=db.Plans.FirstOrDefault(x=>x.Id!=p.Id&&x.Enabled&&!x.Reminder&&!x.Paused&&Math.Abs((x.Due-p.Due).TotalMinutes)<5);
+        if(p.Reminder||p.IdleLock||!p.Enabled)return true;
+        var other=db.Plans.FirstOrDefault(x=>x.Id!=p.Id&&!x.IdleLock&&x.Enabled&&!x.Reminder&&!x.Paused&&Math.Abs((x.Due-p.Due).TotalMinutes)<5);
         return other==null||Ask("计划时间接近",$"与“{other.Name}”的执行时间相隔不到 5 分钟。先执行的任务会阻止后一个任务。仍然保存吗？");
     }
     void Enable(Plan plan,bool enabled)
@@ -136,6 +146,7 @@ public sealed partial class Shell
     void DisableAll()
     {
         if(!Ask("停用所有电源计划","这会取消当前倒计时并停用全部电源计划，保留设置。日程和番茄专注不受影响。")) return;
+        if(!simulated)ShutdownObserver.Disarm();
         foreach(var p in db.Plans.Where(x=>!x.Reminder)){EndAlert(p);p.SetDue(default,DateTime.Now);}
         db.Record("电源计划","已全部停用"); Save();Navigate(page);Toast("已停用所有电源计划");
     }

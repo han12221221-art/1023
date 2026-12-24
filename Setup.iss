@@ -1,5 +1,5 @@
 ﻿#define Title "私人定制"
-#define AppVersion "1.4.0"
+#define AppVersion "1.5.0"
 #ifndef Target
 #define Target "publish"
 #endif
@@ -12,7 +12,7 @@ AppName={#Title}
 AppVersion={#AppVersion}
 AppPublisher={#Title}
 AppVerName={#Title} {#AppVersion}
-VersionInfoVersion=1.4.0.0
+VersionInfoVersion=1.5.0.0
 Uninstallable=yes
 UninstallDisplayName={#Title}
 UninstallDisplayIcon={app}\QingTime.exe
@@ -31,7 +31,7 @@ MinVersion=10.0.17763
 WizardStyle=modern
 SetupIconFile=QingTime.ico
 OutputDir={#Out}
-OutputBaseFilename=私人定制-1.4.0-x64
+OutputBaseFilename=私人定制-1.5.0-x64
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=yes
@@ -63,6 +63,9 @@ Filename: "{app}\QingTime.exe"; Parameters: "--quit"; Flags: runhidden waituntil
 [UninstallDelete]
 Type: files; Name: "{localappdata}\QingTime\profile.json"
 Type: files; Name: "{localappdata}\QingTime\profile.json.tmp"
+Type: files; Name: "{localappdata}\QingTime\power-*.audit"
+Type: files; Name: "{localappdata}\QingTime\power-*.pending"
+Type: files; Name: "{localappdata}\QingTime\power-*.audit.tmp"
 Type: dirifempty; Name: "{localappdata}\QingTime"
 [Code]
 function WasInstalled: Boolean;

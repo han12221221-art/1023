@@ -10,6 +10,7 @@ internal static class Program
     static int Main(string[] args)
     {
         CultureInfo.CurrentCulture=CultureInfo.GetCultureInfo("zh-CN");
+        if(args is ["--watch-power"])return ShutdownObserver.Run();
         try {
             Forms.Application.SetHighDpiMode(Forms.HighDpiMode.PerMonitorV2); var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/QingTime;component/Theme.xaml",UriKind.Relative)});
@@ -98,7 +99,13 @@ public sealed partial class Shell : Window
         toast.Visibility=Visibility.Collapsed;toast.IsHitTestVisible=false;toast.Padding=new(18,11,18,11);
         toast.Align(HorizontalAlignment.Center,VerticalAlignment.Bottom).M(0,0,0,8).Into(body,0,1);
         toast.Effect=Shadow();hideToast.Tick+=(_,_)=>{toast.Visibility=Visibility.Collapsed;hideToast.Stop();};
-        if(!simulated) { MakeTray(); BindCapture(); }
+        if(!simulated) {
+            MakeTray(); BindCapture();InitScreen();
+            var now=DateTime.Now;
+            foreach(var p in db.Plans.Where(p=>p.IdleLock))RefreshIdle(p,now);
+            ShutdownObserver.CleanExpired();
+            ShutdownObserver.Collect(db,Save);
+        }
         Closing+=ClosingWindow;
         Navigate(ToolsPage);
         if(!simulated) {timer.Tick+=(_,_)=>Tick();timer.Start();}
@@ -111,12 +118,15 @@ public sealed partial class Shell : Window
         Entry("打开私人定制",Restore);
         Entry("截图",()=>BeginClip());
         Entry("计算器",LaunchCalc);
+        Entry("屏幕录制",RecordScreen);
+        Entry("本地显示器",ScreenDialog);
+        Entry("暂停自动锁屏 1 小时",PauseLocks);
         Entry("新建关机计划",()=>{Restore();Navigate(0);EditPlan(null);});
         Entry("添加日程提醒",()=>{Restore();Navigate(1);EditPlan(null,true);});
         Entry("番茄专注",()=>{Restore();Navigate(2);});
         menu.Items.Add(new Forms.ToolStripSeparator());
         Entry("暂停 / 恢复最近计划",()=>{if(Nearest(true) is {} p)engine.Pause(p,DateTime.Now);else Bubble("还没有已启用的计划");});
-        Entry("仅取消最近一次",()=>{if(Nearest() is {} p)engine.Change(p,Response.Skip,DateTime.Now,p.Serial);else Bubble("没有待执行的任务");});
+        Entry("仅取消最近一次",()=>{if(db.Plans.Where(x=>!x.Reminder&&!x.IdleLock&&x.Enabled&&!x.Paused).OrderBy(x=>x.Due).FirstOrDefault() is {} p)engine.Change(p,Response.Skip,DateTime.Now,p.Serial);else Bubble("没有待执行的任务");});
         Entry("停用所有电源计划",()=>{Restore();DisableAll();});
         menu.Items.Add(new Forms.ToolStripSeparator()); Entry("退出私人定制",Quit);
         tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??System.Drawing.SystemIcons.Application,
@@ -141,6 +151,8 @@ public sealed partial class Shell : Window
     {
         if(quitting)return;
         quitting=true;timer.Stop();hideToast.Stop();
+        ShutdownObserver.Disarm();
+        ReleaseScreen();
         CloseTools();
         if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}
         foreach(var a in warnings.Values.ToList())a.End();
@@ -172,6 +184,14 @@ public sealed partial class Shell : Window
             if(Program.Wake?.WaitOne(0)==true) Restore();
             var now=DateTime.Now;
             if(db.StatsDay!=now.Date) {db.StatsDay=now.Date;db.Sessions=db.Minutes=0;Save();if(page is 2 or 6)Navigate(page);}
+            if(!simulated){
+                NightCheck(now);
+                if(now>=powerPoll){
+                    powerPoll=now.AddSeconds(3);
+                    if(ShutdownObserver.Collect(db,Save)&&page==3)Navigate(3);
+                }
+                CheckLocks(now);
+            }
             engine.Tick(now,SystemPower.LastInput(now));
             CheckMemos(now);
             if(pom.Tick(now,db)) FocusFinished();
@@ -202,7 +222,7 @@ public sealed partial class Shell : Window
                     if(engine.Current(p,serial))engine.Change(p,response,DateTime.Now,serial);
                     else if(response!=Response.Hide&&p.AutoDelays>0&&engine.Current(p,serial+1))
                         engine.Change(p,response,DateTime.Now,serial+1,original);
-                },db.Guard);
+                },db.Guard,db.RetryBlockedShutdown);
                 warnings[p.Id]=alert;
                 alert.Show(); Chime(); break;
             case Notice.Deferred:
@@ -216,32 +236,36 @@ public sealed partial class Shell : Window
             case Notice.Skip:
                 EndAlert(p);Toast(p.Name+" · "+info);break;
             case Notice.Power:
-                EndAlert(p);if(!simulated)_=Execute(p,info);break;
+                EndAlert(p);if(!simulated)_=Execute(p);break;
             case Notice.Failure:
                 EndAlert(p);Toast(info);break;
         }
         if(notice is not Notice.LastMinute && page is 0 or 1 or 3) Navigate(page);
     }
-    async Task Execute(Plan p,string time)
+    async Task Execute(Plan p)
     {
         try {
-            await SystemPower.Submit(p.Job); db.Record(p.Name,"系统已接受"+p.Job+"请求");Save();
-            if(p.Job==Job.关机){
-                await Task.Delay(TimeSpan.FromSeconds(90));
-                if(!quitting) await ReportFailure(p,"系统已接收请求，但 90 秒后仍在运行",time);
-            }
+            using var follow=p.Job==Job.关机?ShutdownObserver.Start(db.RetryBlockedShutdown):null;
+            await SystemPower.Submit(p.Job);
+            follow?.Accept();
+            if(p.Job==Job.关机&&follow==null)db.Record(p.Name,"无法启动关机核对，本次不会强制重试。");
+            db.Record(p.Name,"系统已接受"+p.Job+"请求"+(p.Job==Job.关机?"，关机结果待核对":""));Save();
         }
-        catch(Exception ex){await ReportFailure(p,ex.Message,time);}
-        if(page==3) Navigate(3);
+        catch(Exception ex){
+            db.Record(p.Name,p.Job+"请求失败 · "+ex.Message);Save();Toast(p.Job+"请求失败，请查看运行记录");
+        }
+        if(page==3)Navigate(3);
     }
-    async Task ReportFailure(Plan p,string reason,string time)
+    DateTime powerPoll;
+    async void NightCheck(DateTime now)
     {
-        var msg=$"{p.Job}失败 · {reason}"; db.Record(p.Name,msg); Save(); Toast(msg);
-        if(simulated||!db.ReserveFailure(p.Job,DateTime.Now))return;
-        if(!Save())return;
-        try { await db.Mail.Send(p.Job+"请求失败",$"计划　{p.Name}\r\n动作　{p.Job}\r\n时间　{time}\r\n电脑　{Environment.MachineName}\r\n原因　{reason}");
-            db.Record("邮件通知","已发送失败通知"); }
-        catch(Exception ex){var text="通知未发出 · "+MailOptions.Reason(ex);db.Record("邮件通知",text);Toast(text);}
+        if(!db.ReserveNight(now))return;
+        if(!Save())return; // reserve before SMTP to avoid duplicate deliveries after a restart
+        try{
+            await db.Mail.Send("晚上 11 点电脑仍在运行",$"电脑 {Environment.MachineName} 在 {now:yyyy-MM-dd} 晚上 11 点仍处于开机状态。");
+            db.Record("未关机提醒","邮件已发送");
+        }catch(Exception ex){db.Record("未关机提醒","邮件未发出 · "+MailOptions.Reason(ex));}
         Save();
+        if(page==3)Navigate(3);
     }
 }

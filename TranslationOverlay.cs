@@ -37,7 +37,7 @@ internal sealed partial class RegionEditor
             using var img=(D.Bitmap)(replace?beforeTranslation!:Display).Clone();
             hint="正在本机识别并原位翻译…    Esc 取消";hints.Stop();Invalidate();
             LocalReading? reading=replace?detected:null;
-            reading??=await Task.Run(()=>LocalLanguage.Recognize(img,true,token),token);
+            reading??=await Task.Run(()=>LocalLanguage.Recognize(img,token),token);
             if(token.IsCancellationRequested)return;
             if(reading.Lines.Length==0){
                 processing=false;Assistant(CloudJob.Translate);return;
@@ -51,8 +51,8 @@ internal sealed partial class RegionEditor
             if(token.IsCancellationRequested)return;
             if(result.marks.Count==0){
                 if(replace){Notify("选区中没有可反向翻译的内容");return;}
-                Notify("未找到可翻译的中英文，可手动选择其他语言");
-                processing=false;Assistant(CloudJob.Translate);return;
+                Notify("未找到可离线翻译的中英文，请检查识别结果");
+                processing=false;Assistant(CloudJob.Translate,reading);return;
             }
             if(replace){edits.RemoveAt(edits.Count-1);Rebuild();}
             ClearTranslation();

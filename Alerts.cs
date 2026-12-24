@@ -7,7 +7,7 @@ internal sealed class Alarm : Sheet
     bool closed, interrupted;
     readonly TextBlock explanation;
     readonly TextBlock when;
-    public Alarm(Plan p,bool preview,Action<Response> respond,bool guard=true):base(preview?"提醒预览":"即将"+p.Job,"bell",464,true)
+    public Alarm(Plan p,bool preview,Action<Response> respond,bool guard=true,bool retry=false):base(preview?"提醒预览":"即将"+p.Job,"bell",464,true)
     {
         plan=p;callback=respond;
         Cross.Tip(preview?"关闭预览":guard?"关闭提醒，操作会触发防误关机":"关闭提醒，仍按时"+p.Job);
@@ -22,6 +22,8 @@ internal sealed class Alarm : Sheet
         btns.Into(Form);
         Btn("仅取消本次计划",()=>Choose(Response.Skip),"main","",double.NaN,45,15).M(0,12).Into(Form);
         explanation=T(preview?"仅供预览，不会执行电源操作或修改计划。":guard?"检测到键鼠活动会顺延 20 分钟，仍可选择上方操作。":"点右上角 × 只关闭提醒，到点仍会"+p.Job+"。",13,preview?Teal:Muted).Align().M(0,17).Into(Form);
+        if(!preview&&retry&&p.Job==Job.关机)
+            Wrap("若应用阻止关机，至少 60 秒后可能强制关闭，未保存内容会丢失。",12,Red).M(0,10).Into(Form);
         Refresh(DateTime.Now);
         Closing+=(_,_)=>{if(!closed){closed=true;callback(Response.Hide);}};
     }

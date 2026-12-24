@@ -17,7 +17,7 @@ public static class Disk
         if(!File.Exists(FileName)) return new Config();
         var result=JsonSerializer.Deserialize<Config>(File.ReadAllText(FileName)) ?? throw new InvalidDataException();
         if(result.Plans==null || result.Plans.Any(p=>!Enum.IsDefined(p.Job)||!Enum.IsDefined(p.Repeat)||
-           p.Enabled && p.Due==default || !p.Reminder && p.Lead is <10 or >900) ||
+           p.Repeat==Pattern.空闲&&(!p.IdleLock||p.IdleMinutes<1) || p.Enabled && p.Due==default || !p.Reminder && p.Lead is <10 or >900) ||
            result.Plans.Select(x=>x.Id).Distinct().Count()!=result.Plans.Count)
             throw new InvalidDataException("计划数据不完整");
         foreach(var p in result.Plans){
@@ -101,20 +101,24 @@ public static class SystemPower
     [StructLayout(LayoutKind.Sequential)] struct Input { public uint size,time; }
     [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Input data);
     [DllImport("user32.dll",SetLastError=true)] static extern bool LockWorkStation();
+    internal static uint? InputTick(){
+        var data=new Input{size=(uint)Marshal.SizeOf<Input>()};
+        return GetLastInputInfo(ref data)?data.time:null;
+    }
     public static DateTime LastInput(DateTime now)
     {
         var data=new Input{size=(uint)Marshal.SizeOf<Input>()};
         if(!GetLastInputInfo(ref data)) return now;
         return now.AddMilliseconds(-1d*unchecked((uint)Environment.TickCount64-data.time));
     }
-    public static async Task Submit(Job job)
+    public static async Task Submit(Job job,bool force=false)
     {
         if(job==Job.锁屏) {
             if(!LockWorkStation()) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
             return;
         }
-        var arg=job switch { Job.关机=>"/s /t 0", Job.重启=>"/r /t 0", _=>throw new InvalidOperationException()};
-        // Do not force-close unsaved applications.
+        var arg=job switch { Job.关机=>force?"/s /f /t 0":"/s /t 0", Job.重启=>"/r /t 0", _=>throw new InvalidOperationException()};
+        // Only the verified, single-use shutdown observer may request force.
         using var process=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"shutdown.exe"),arg){
             UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true}) ?? throw new Exception("无法启动系统电源命令");
         var read=process.StandardError.ReadToEndAsync();

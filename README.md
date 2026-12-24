@@ -1,27 +1,33 @@
 # 私人定制
 
-Windows 桌面工具，集成截图标注、离线识字、中英原位翻译、定时关机、日程提醒、番茄专注和四象限备忘录。当前版本为 **1.4.0**，适用于 64 位 Windows 10（1809 及以上）与 Windows 11。
+Windows 桌面工具，集成截图标注、离线识字、中英原位翻译、定时关机、日程提醒、番茄专注和四象限备忘录。当前版本为 **1.5.0**，适用于 64 位 Windows 10（1809 及以上）与 Windows 11。
 
 ## 截图与本机翻译
 
 进入「小工具」，点「开始截图」或使用 **Ctrl + Alt + A** 框选。工具栏第二行可以直接点 **提取文字**、**翻译文本** 和 **智能修图**。完成后按 **Ctrl + V** 粘贴截图。操作说明见 [使用说明](使用说明.md)。
 
-- 本机识字使用 Windows OCR 和 [Tesseract](https://github.com/tesseract-ocr/tesseract)。两种识别结果可以切换。
+- 本机识字使用 [Tesseract](https://github.com/tesseract-ocr/tesseract)。框选后直接在原图拖选，支持复制选中、复制全部和 Ctrl + C。
 - [Argos Translate](https://github.com/argosopentech/argos-translate) 中英模型通过 [CTranslate2](https://github.com/OpenNMT/CTranslate2) 在本机 CPU 上运行。译文按文字原位置回填，可切换原图、复制译文或撤销。
-- 中英离线翻译不需要 API Key。其他语言、云端识字和智能修图可选用 [DeepSeek](https://api-docs.deepseek.com/zh-cn/guides/vision/)。只有主动点发送才会联网，可能产生费用。请先核对界面列出的发送内容。
+- 本机识字与中英翻译无需密钥。只有手动点 **AI 重新识别**、**AI 精准翻译** 或确认发送修图请求才将相关内容发给 [DeepSeek](https://api-docs.deepseek.com/zh-cn/guides/vision/)，可能产生费用。软件设置里的 **测试连接** 仅[查询模型列表](https://api-docs.deepseek.com/zh-cn/api/list-models/)。
 
 ## 第一次使用
 
 | 页面 | 可以做什么 |
 | --- | --- |
-| 小工具 | 计算器、截图与置顶、滚动截图、本机识字和原位翻译。 |
-| 定时关机 | 选择关机、重启或锁屏，按指定日期、每天、每周或倒计时执行。可提前 3、5 或 15 分钟提醒。 |
-| 日程提醒 | 查看公历和农历，添加重复提醒，从 QQ 邮箱选择日历或导入本地 `.ics` 文件。 |
+| 小工具 | 计算器、Windows 11 录屏、截图与置顶、原位选字和翻译、实体显示器待机与唤醒。滚动截图在截图工具栏里。 |
+| 定时关机 | 关机和重启支持一次、每天、每周和倒计时。自动锁屏按空闲分钟数触发，可为远控暂停。 |
+| 日程提醒 | 查看公历和农历，添加每周、每月或每年提醒，从 QQ 邮箱选择日历或导入本地 `.ics` 文件。 |
 | 番茄专注 | 设置专注和休息时长，暂停、继续并查看当天统计。 |
-| 备忘录 | 用四象限或列表安排待办，按今日、本周、本月筛选。支持全天、时间点和每天、每周、每月重复。 |
-| 邮箱设置 | 自行填写发件、收件和 SMTP 信息，可测试发信。开启通知后，晚上 9 点至午夜的关机失败每天最多通知一次。 |
+| 备忘录 | 用四象限或列表安排待办，按今日、本周、本月筛选。支持全天或时间点，重复选项为仅一次、每周、每月。 |
+| 邮箱设置 | 自行填写发件、收件和 SMTP 信息，可测试发信。开启后，每晚 11 点电脑仍在运行就发送一封，与关机计划无关。 |
 
 首次使用建议先试用**预览提醒**。新配置默认不开启电源计划。启用计划前请保存工作，检查时间、动作及防误关机设置。程序需要保持运行才能提醒或执行任务。
+
+## 使用前请注意
+
+- **防止数据丢失**　关机受阻时默认允许强制重试一次。先保存工作，可在 **定时关机 → 提醒设置** 中关闭此功能。程序最少等待 60 秒，只有确认 Windows 报告关机失败、存在应用阻止记录、期间没有键鼠操作且系统未在关机时才会重试。
+- **远程使用**　自动锁屏会参考远程会话、活动虚拟屏和远控组件。不同软件、驱动有差异，长时间只看画面可手动暂停。熄屏需支持 DDC/CI 的独立外接屏，先在现场完成唤醒验证。
+- **客户端运行**　退出程序、休眠或停电时无法执行任务或发信。新版本沿用原有数据，无需卸载旧版。
 
 ## 邮箱和日历
 
@@ -56,8 +62,8 @@ Get-Content .\checks\checks.txt -Tail 1
 - `Schedule.cs`、`Protection.cs`、`Alerts.cs` 处理计划、防误关机和弹窗。
 - `Agenda.cs`、`Luna.cs`、`QqCalendar.cs`、`ImportEvents.cs` 处理日历和导入。
 - `Memo.cs`、`MemoTime.cs` 处理备忘录与重复提醒。
-- `Verify.cs`、`Regression.cs`、`CalendarTests.cs`、V12Tests.cs、V13Tests.cs 和 V14Tests.cs 提供离线检查。
+- `Verify.cs`、`Regression.cs`、`CalendarTests.cs` 及 V12Tests.cs 至 V15Tests.cs 提供离线检查。
 
-截图编辑与离线翻译代码见 RegionEditor.cs、ShotBar.cs、LocalLanguage.cs 和 TranslationOverlay.cs。
+截图编辑、原位选字及翻译代码见 RegionEditor.cs、ShotBar.cs、TextSelection.cs、LocalLanguage.cs 和 TranslationOverlay.cs。关机核对、空闲锁屏与外接屏控制见 ShutdownObserver.cs、IdleLock.cs、DesktopScreens.cs 和 LocalDisplay.cs。
 
 运行库与依赖的许可声明见 [OfflineNotices.txt](OfflineNotices.txt) 和 [ThirdPartyNotices.txt](ThirdPartyNotices.txt)。

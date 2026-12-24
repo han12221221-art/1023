@@ -5,7 +5,7 @@ using System.Windows.Interop;
 
 namespace QingTime;
 
-internal enum BarItem { Move, Box, Oval, Arrow, Pen, Text, Mosaic, Color, Undo, Redo, Long, Save, Pin, Cancel, Accept, Read, Translate, Retouch, CopyTranslation, Language, OtherLanguage }
+internal enum BarItem { Move, Box, Oval, Arrow, Pen, Text, Mosaic, Color, Undo, Redo, Long, Save, Pin, Cancel, Accept, Read, Translate, Retouch, CopyTranslation, Language, Precise }
 internal sealed partial class RegionEditor:F.Form
 {
     readonly D.Bitmap desktop;
@@ -169,6 +169,7 @@ internal sealed partial class RegionEditor:F.Form
     {
         base.OnMouseDown(e);
         if(dialog||finishing||longBar!=null)return;
+        if(readLayer!=null){ReadDown(e);return;}
         if(e.Button==F.MouseButtons.Right){CancelAction();return;}
         if(e.Button!=F.MouseButtons.Left)return;
         mouse=pressed=Limit(e.Location);
@@ -209,6 +210,7 @@ internal sealed partial class RegionEditor:F.Form
     {
         base.OnMouseMove(e);
         if(dialog||finishing)return;
+        if(readLayer!=null){ReadMove(e);return;}
         mouse=Limit(e.Location);
         if(drag>=0){DragTo(mouse);Invalidate();return;}
         var which=source==null?null:BarAt(mouse);
@@ -222,6 +224,7 @@ internal sealed partial class RegionEditor:F.Form
     {
         base.OnMouseUp(e);
         if(dialog||finishing||e.Button!=F.MouseButtons.Left)return;
+        if(readLayer!=null){ReadUp(e);return;}
         if(buttonDown.HasValue){
             var button=buttonDown.Value;buttonDown=null;hover=null;
             if(BarAt(e.Location)==button)ExecuteItem(button,e.Location);
@@ -244,7 +247,7 @@ internal sealed partial class RegionEditor:F.Form
             if(source!=null&&entry!=EntryMode.Select){
                 var type=entry;entry=EntryMode.Select;
                 BeginInvoke(new Action(()=>{if(IsDisposed||source==null)return;
-                    if(type==EntryMode.Long)StartScroll();else if(type==EntryMode.Read)Assistant(CloudJob.Read);else TranslateHere();}));
+                    if(type==EntryMode.Long)StartScroll();else if(type==EntryMode.Read)ReadHere();else TranslateHere();}));
             }
         }
         Invalidate();
@@ -261,6 +264,7 @@ internal sealed partial class RegionEditor:F.Form
         base.OnKeyDown(e);
         if(dialog||finishing)return;
         e.Handled=true;e.SuppressKeyPress=true;
+        if(readLayer!=null){ReadKey(e);return;}
         if(e.KeyCode==F.Keys.Escape){Close();return;}
         if(drag>=0||processing)return;
         if(e.Control&&e.KeyCode==F.Keys.A){if(!extended&&edits.Count==0)ChangeArea(new(D.Point.Empty,desktop.Size));return;}
@@ -286,14 +290,14 @@ internal sealed partial class RegionEditor:F.Form
             case BarItem.Redo:Redo();break;
             case BarItem.Long:StartScroll();break;
             case BarItem.Save:SaveImage();break;
-            case BarItem.Read:Assistant(CloudJob.Read);break;
+            case BarItem.Read:ReadHere();break;
             case BarItem.Translate:
                 if(HasTranslation){compareOriginal=!compareOriginal;Invalidate();}
                 else TranslateHere();
                 break;
             case BarItem.CopyTranslation:CopyTranslation();break;
             case BarItem.Language:TranslateHere(true);break;
-            case BarItem.OtherLanguage:Assistant(CloudJob.Translate);break;
+            case BarItem.Precise:Assistant(CloudJob.Translate,detected,true);break;
             case BarItem.Retouch:Assistant(CloudJob.Retouch);break;
             case BarItem.Color:Popup(p);break;
             default:
@@ -343,12 +347,12 @@ internal sealed partial class RegionEditor:F.Form
         ShowSheet(dlg);
         if(!IsDisposed&&m.Valid){ApplyEdits(new(){m});Notify("拖动文字即可调整位置");}
     }
-    void Assistant(CloudJob job)
+    void Assistant(CloudJob job,LocalReading? previous=null,bool send=false)
     {
         if(Display==null||dialog)return;
         try{
             var picture=job==CloudJob.Translate&&HasTranslation?beforeTranslation!:Display;
-            var popup=new PictureAssistant(settings,picture,job,previous:HasTranslation?detected:null);
+            var popup=new PictureAssistant(settings,picture,job,previous:previous??(HasTranslation?detected:null),direction:pair,explicitSend:send);
             ShowSheet(popup);
             if(IsDisposed)return;
             if(popup.RequestSettings){Close();openSettings();return;}
@@ -360,7 +364,7 @@ internal sealed partial class RegionEditor:F.Form
                     ClearTranslation();
                     beforeTranslation=original;translationMarks=popup.Edits;
                     detected=popup.Reading;translatedText=popup.OverlayText;
-                    pair="en_zh";tool=CutTool.Move;
+                    pair=popup.Direction;tool=CutTool.Move;
                 }
                 ApplyEdits(popup.Edits);
                 Notify("已处理 "+popup.Edits.Count+" 处，请核对结果。Ctrl + Z 可撤销");

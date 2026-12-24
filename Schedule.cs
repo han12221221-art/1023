@@ -17,7 +17,7 @@ using System.Text.Json.Serialization;
 namespace QingTime;
 
 public enum Job { 关机, 重启, 睡眠, 休眠, 锁屏, 注销, 提醒 }
-public enum Pattern { 每天, 工作日, 每周, 仅一次, 倒计时, 每月, 每年 }
+public enum Pattern { 每天, 工作日, 每周, 仅一次, 倒计时, 每月, 每年, 空闲 }
 public enum Response { Hide, Later1, Later2, Skip }
 public enum Notice { Show, Close, LastMinute, Reminder, Power, Skip, Failure, Deferred }
 
@@ -30,6 +30,9 @@ public sealed class Plan
     public int Days { get; set; } = 31;
     public DateTime Start { get; set; } = DateTime.Today.AddHours(23.5);
     public int Duration { get; set; } = 3600;
+    public int IdleMinutes {get;set;}=15;
+    public bool PauseForRemote {get;set;}=true;
+    [JsonIgnore] public bool IdleLock => Job==Job.锁屏 && Repeat==Pattern.空闲;
     public int Lead { get; set; } = 300;
     public bool Enabled { get; set; }
     public DateTime Due { get; set; }
@@ -49,8 +52,8 @@ public sealed class Plan
     [JsonIgnore] public bool Paused => Hold > 0;
     [JsonIgnore] public bool Opened, Sounded;
     [JsonIgnore] public int Serial;
-    [JsonIgnore] public string Clock => Repeat == Pattern.倒计时 ? Fmt.Span(Duration) : Fmt.Clock(Start,Start.Second!=0);
-    [JsonIgnore] public string Rule => Instances!=null?"导入的重复日程":Repeat switch {
+    [JsonIgnore] public string Clock => IdleLock?IdleMinutes+" 分钟":Repeat == Pattern.倒计时 ? Fmt.Span(Duration) : Fmt.Clock(Start,Start.Second!=0);
+    [JsonIgnore] public string Rule => IdleLock?"键鼠空闲后自动锁屏":Instances!=null?"导入的重复日程":Repeat switch {
         Pattern.每周 => "每周" + string.Join("、",Enumerable.Range(0,7).Where(i=>(Days & 1<<i)!=0).Select(i=>"一二三四五六日"[i])),
         Pattern.每月 => $"每月 {Start.Day} 日",
         Pattern.每年 => Lunar?"每年农历"+Luna.Short(Start):Start.ToString("每年 M月d日"),
@@ -87,6 +90,7 @@ public sealed class Plan
             index=index<0?~index:index+1;
             return index<Instances.Count?Instances[index]:default;
         }
+        if(IdleLock)return AfterIdle(after);
         if (Repeat == Pattern.倒计时) return after.AddSeconds(Duration);
         if (Repeat == Pattern.仅一次) return Start > after ? Start : default;
         var d = after.Date < Start.Date ? Start.Date : after.Date;
@@ -97,6 +101,8 @@ public sealed class Plan
         }
         return default;
     }
+    public DateTime AfterIdle(DateTime from) =>
+        from.AddMinutes(Math.Min(Math.Max(1,IdleMinutes),Math.Floor((DateTime.MaxValue-from).TotalMinutes)));
     public void SetDue(DateTime due,DateTime now,bool changed=false)
     {
         Due=due; Ready=now; Enabled=due!=default; Hold=0;
@@ -123,15 +129,17 @@ public sealed class Config
     public int Sessions { get; set; }
     public int Minutes { get; set; }
     public string DeepSeekSecret {get;set;}="";
+    public string MonitorToken {get;set;}="";
     public int CaptureShortcut {get;set;}
     public QQOptions QQ {get;set;}=new();
     public MailOptions Mail { get; set; } = new();
-    public DateTime LastFailedMailDay {get;set;}
+    public DateTime LastNightMail {get;set;}
+    public bool RetryBlockedShutdown {get;set;}=true;
     public List<Memo> Notes {get;set;}=new();
-    public bool ReserveFailure(Job action,DateTime failedAt)
+    public bool ReserveNight(DateTime now)
     {
-        if(!Mail.Enabled||action!=Job.关机||failedAt.Hour<21||LastFailedMailDay.Date>=failedAt.Date)return false;
-        LastFailedMailDay=failedAt.Date;
+        if(!Mail.Enabled||now.Hour!=23||now.Minute!=0||LastNightMail.Date>=now.Date)return false;
+        LastNightMail=now.Date;
         return true;
     }
     public DateTime LastPower { get; set; }
@@ -189,9 +197,10 @@ public sealed class Engine
     public void Pause(Plan p,DateTime now)
     {
         if(!p.Enabled||p.Reminder) return;
-        if (p.Paused) p.SetDue(now.AddSeconds(p.Hold),now,true);
+        if(p.IdleLock&&p.Paused)p.Arm(now);
+        else if (p.Paused) p.SetDue(now.AddSeconds(p.Hold),now,true);
         else {
-            p.Hold=Math.Max(1,(int)Math.Ceiling((p.Due-now).TotalSeconds));
+            p.Hold=p.IdleLock?1:Math.Max(1,(int)Math.Ceiling((p.Due-now).TotalSeconds));
             p.Serial++; p.Opened=false;
         }
         db.Record(p.Name,p.Paused?"已暂停倒计时":"已恢复倒计时");
@@ -199,7 +208,7 @@ public sealed class Engine
     }
     public void Tick(DateTime now, DateTime lastInput)
     {
-        foreach(var p in db.Plans.Where(p=>p.Enabled&&!p.Paused&&(!p.Reminder||p.Due<=now)).OrderBy(p=>p.Due).ToArray())
+        foreach(var p in db.Plans.Where(p=>p.Enabled&&!p.Paused&&!p.IdleLock&&(!p.Reminder||p.Due<=now)).OrderBy(p=>p.Due).ToArray())
         {
             if(!p.Enabled||p.Paused) continue;
             double seconds=(p.Due-now).TotalSeconds;

@@ -29,7 +29,7 @@ internal static partial class Verify
         check(LocalLanguage.Pair(fixture)=="en_zh"&&LocalLanguage.Pair(new[]{new LineBox("开始截图",new())})=="zh_en","language selection based on text");
         if(!LocalLanguage.Available)return;
         var ct=CancellationToken.None;
-        var native=Task.Run(()=>LocalLanguage.Recognize(sample,true,ct)).GetAwaiter().GetResult();
+        var native=Task.Run(()=>LocalLanguage.Recognize(sample,ct)).GetAwaiter().GetResult();
         var tess=Task.Run(()=>LocalLanguage.ByTesseract(sample,ct)).GetAwaiter().GetResult();
         File.WriteAllLines(Path.Combine(dir,"sources.txt"),tess.Select(l=>l.ToString()).Append("Local overlay").Concat(native.Lines.Select(l=>l.ToString())));
         check(tess.Any(v=>v.Text.Contains("calendar",StringComparison.OrdinalIgnoreCase)),"Tesseract English recognition");
@@ -60,6 +60,7 @@ internal static partial class Verify
         using(var g=D.Graphics.FromImage(desktop)){g.Clear(D.Color.FromArgb(72,92,133));g.DrawImageUnscaled(sample,202,85);}
         using var editor=new RegionEditor(desktop,new(0,0,1070,624),EntryMode.Select,new Config(),(_,_)=>{},()=>{},true);
         editor.TranslationCheck(overlays,dir,check);
+        editor.ReadingCheck(native,dir,check);
     }
 }
 internal sealed partial class RegionEditor

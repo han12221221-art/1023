@@ -11,7 +11,7 @@
   <Product>私人定制</Product>
   <AssemblyTitle>私人定制</AssemblyTitle>
   <Company>私人定制</Company>
-  <Version>1.4.0</Version>
+  <Version>1.5.0</Version>
   <ApplicationIcon Condition="Exists('QingTime.ico')">QingTime.ico</ApplicationIcon>
   <ApplicationManifest>app.manifest</ApplicationManifest>
   <DebugType>embedded</DebugType>
@@ -21,5 +21,6 @@
    <None Update="offline_worker.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
    <PackageReference Include="Ical.Net" Version="5.2.4" />
    <PackageReference Include="MailKit" Version="4.8.0" />
+   <None Update="OfflineNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
    <None Update="ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

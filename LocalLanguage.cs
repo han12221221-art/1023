@@ -2,13 +2,14 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using Windows.Graphics.Imaging;
-using Windows.Media.Ocr;
-using Windows.Storage.Streams;
 using D=System.Drawing;
 namespace QingTime;
 
-internal sealed record LineBox(string Text,D.Rectangle Bounds);
+internal sealed record Letter(int Index,int Count,D.Rectangle Area);
+internal sealed record LineBox(string Text,D.Rectangle Bounds)
+{
+    public Letter[] Letters {get;init;}=Array.Empty<Letter>();
+}
 internal sealed record LocalReading(LineBox[] Lines,bool Tesseract)
 {
     internal string Text=>string.Join(Environment.NewLine,Lines.Select(l=>l.Text));
@@ -46,17 +47,10 @@ internal static class LocalLanguage
             return result;
         }finally{try{if(!helper.HasExited)helper.Kill();}catch{}}
     }
-    internal static async Task<LocalReading> Recognize(D.Bitmap picture,bool preferTesseract,CancellationToken token)
+    internal static async Task<LocalReading> Recognize(D.Bitmap picture,CancellationToken token)
     {
-        foreach(bool tess in new[]{preferTesseract,!preferTesseract}){
-            token.ThrowIfCancellationRequested();
-            try{
-                var lines=tess?await ByTesseract(picture,token):await ByWindows(picture,token);
-                if(lines.Length>0)return new(lines,tess);
-            }catch(Exception) when(!token.IsCancellationRequested){}
-        }
         token.ThrowIfCancellationRequested();
-        return new(Array.Empty<LineBox>(),false);
+        return new(await ByTesseract(picture,token),true);
     }
     static void NormalizeRows(D.Bitmap image)
     {
@@ -86,7 +80,7 @@ internal static class LocalLanguage
     internal static async Task<LineBox[]> ByTesseract(D.Bitmap photo,CancellationToken token)
     {
         if(!Available)return Array.Empty<LineBox>();
-        int factor=photo.Width<=1450&&photo.Height<=1100&&photo.Height>190?2:1;
+        int factor=photo.Width<=1450&&photo.Height<=1100?2:1;
         using var copy=ShotPixels.Blank(photo.Width*factor,photo.Height*factor);
         using(var g=D.Graphics.FromImage(copy)){
             g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
@@ -97,50 +91,34 @@ internal static class LocalLanguage
         var output=new List<LineBox>();
         foreach(var v in list.RootElement.EnumerateArray()){
             string text=Normalize(v[0].GetString()??"");
-            var r=D.Rectangle.FromLTRB(v[1].GetInt32()/factor,v[2].GetInt32()/factor,(v[3].GetInt32()+factor-1)/factor,(v[4].GetInt32()+factor-1)/factor);
-            r.Intersect(new D.Rectangle(D.Point.Empty,photo.Size));
-            if(text.Length>0&&r.Width>0&&r.Height>0)output.Add(new(text,r));
-        }
-        return output.OrderBy(v=>v.Bounds.Top).ThenBy(v=>v.Bounds.Left).ToArray();
-    }
-    static async Task<LineBox[]> ByWindows(D.Bitmap photo,CancellationToken token)
-    {
-        var zh=OcrEngine.AvailableRecognizerLanguages.FirstOrDefault(c=>c.LanguageTag.StartsWith("zh-Hans",StringComparison.OrdinalIgnoreCase)||c.LanguageTag.Equals("zh-CN",StringComparison.OrdinalIgnoreCase));
-        var ocr=(zh!=null?OcrEngine.TryCreateFromLanguage(zh):null)??OcrEngine.TryCreateFromUserProfileLanguages();
-        if(ocr==null)return Array.Empty<LineBox>();
-        var lines=new List<LineBox>();
-        int max=Math.Min((int)OcrEngine.MaxImageDimension,4096);
-        int step=max-112;
-        for(int y=0;y<photo.Height;y+=step){
-            token.ThrowIfCancellationRequested();
-            int top=Math.Max(0,y-56),bottom=Math.Min(y+step+56,photo.Height);
-            using var tile=photo.Clone(new D.Rectangle(0,top,photo.Width,bottom-top),System.Drawing.Imaging.PixelFormat.Format32bppRgb);
-            using var mem=new InMemoryRandomAccessStream();
-            using(var w=new DataWriter(mem)){w.WriteBytes(ShotPixels.Png(tile));await w.StoreAsync();await w.FlushAsync();w.DetachStream();}
-            mem.Seek(0);var decoder=await BitmapDecoder.CreateAsync(mem);
-            double scale=Math.Min(1d,(double)max/tile.Width);
-            var transform=new BitmapTransform{ScaledWidth=(uint)Math.Max(1,scale*tile.Width),ScaledHeight=(uint)Math.Max(1,scale*tile.Height)};
-            using var bitmap=await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Ignore,transform,ExifOrientationMode.IgnoreExifOrientation,ColorManagementMode.DoNotColorManage);
-            var result=await ocr.RecognizeAsync(bitmap);
-            foreach(var row in result.Lines){
-                var words=new List<string>();D.Rectangle area=D.Rectangle.Empty;
-                void Emit(){
-                    var text=Normalize(string.Join(" ",words));
-                    int center=area.Top+area.Height/2;
-                    if(text.Length>0&&center>=y&&center<y+step&&area.Height>0&&area.Width>0)lines.Add(new(text,area));
-                    area=D.Rectangle.Empty;words.Clear();
-                }
-                foreach(var word in row.Words){
-                    var r=word.BoundingRect;
-                    var box=D.Rectangle.FromLTRB((int)(r.Left/scale),top+(int)(r.Top/scale),(int)Math.Ceiling(r.Right/scale),top+(int)Math.Ceiling(r.Bottom/scale));
-                    box.Intersect(new D.Rectangle(D.Point.Empty,photo.Size));
-                    if(!area.IsEmpty&&box.Left-area.Right>Math.Max(12,area.Height*1.45))Emit();
-                    area=area.IsEmpty?box:D.Rectangle.Union(area,box);words.Add(word.Text);
-                }
-                Emit();
+            D.Rectangle Bounds(JsonElement item){
+                var r=D.Rectangle.FromLTRB(item[1].GetInt32()/factor,item[2].GetInt32()/factor,
+                    (item[3].GetInt32()+factor-1)/factor,(item[4].GetInt32()+factor-1)/factor);
+                r.Intersect(new D.Rectangle(D.Point.Empty,photo.Size));
+                return r;
             }
+            var r=Bounds(v);
+            if(text.Length==0||r.Width<=0||r.Height<=0)continue;
+            var letters=new List<Letter>();int offset=0;
+            if(v.GetArrayLength()>5)foreach(var symbol in v[5].EnumerateArray()){
+                string s=symbol[0].GetString()??"";
+                var rect=Bounds(symbol);
+                if(s.Length==0||rect.Width<1||rect.Height<1)continue;
+                int pos=text.IndexOf(s,offset,StringComparison.Ordinal);
+                if(pos<0)continue;
+                letters.Add(new(pos,s.Length,rect));offset=pos+s.Length;
+            }
+            output.Add(new(text,r){Letters=letters.ToArray()});
         }
-        return lines.ToArray();
+        var sorted=new List<LineBox>();
+        // Within a table row use left-to-right order even when baselines differ.
+        foreach(var l in output.OrderBy(v=>v.Bounds.Top)){
+            int at=sorted.Count;
+            while(at>0 && l.Bounds.Left<sorted[at-1].Bounds.Left &&
+                l.Bounds.Top<sorted[at-1].Bounds.Bottom-Math.Min(l.Bounds.Height,sorted[at-1].Bounds.Height)/2)at--;
+            sorted.Insert(at,l);
+        }
+        return sorted.ToArray();
     }
     internal static bool Chinese(string s)=>Regex.IsMatch(s,@"[\u3400-\u9fff]");
     internal static string Pair(IEnumerable<LineBox> lines)

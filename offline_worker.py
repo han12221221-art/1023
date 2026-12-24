@@ -57,16 +57,28 @@ def ocr(image):
             get_text=tess("ResultIteratorGetUTF8Text",P,P,I)
             release=tess("DeleteText",None,P)
             advance=tess("ResultIteratorNext",I,P,I)
-            while True:
+            # Iterate symbols, retaining Tesseract's line text for spaces/translation.
+            starts=tess("PageIteratorIsAtBeginningOf",I,P,I)
+            def read_item(level):
                 coords=[I() for _ in range(4)]
-                line=get_text(it,2)
-                if line:
-                    try:
-                        value=c.string_at(line).decode("utf-8","replace").strip()
-                        if value and get_box(get_page(it),2,*(c.byref(i) for i in coords)):
-                            output.append([value]+[i.value for i in coords])
-                    finally:release(line)
-                if not advance(it,2):break
+                text=get_text(it,level)
+                if not text:return
+                try:
+                    value=c.string_at(text).decode("utf-8","replace").strip()
+                    if value and get_box(get_page(it),level,*(c.byref(i) for i in coords)):
+                        return [value]+[i.value for i in coords]
+                finally:release(text)
+            line=None
+            while True:
+                if line is None or starts(get_page(it),2):
+                    line=read_item(2)
+                    if line:
+                        line.append([])
+                        output.append(line)
+                symbol=read_item(4)
+                if symbol and line:
+                    line[5].append(symbol)
+                if not advance(it,4):break
         return output
     finally:
         if it:tess("ResultIteratorDelete",None,P)(it)
