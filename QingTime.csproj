@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <OutputType>WinExe</OutputType>
+  <TargetFramework>net8.0-windows</TargetFramework>
+  <UseWPF>true</UseWPF>
+  <UseWindowsForms>true</UseWindowsForms>
+  <ImplicitUsings>disable</ImplicitUsings>
+  <Nullable>enable</Nullable>
+  <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  <AssemblyName>QingTime</AssemblyName>
+  <Product>私人定制</Product>
+  <AssemblyTitle>私人定制</AssemblyTitle>
+  <Company>私人定制</Company>
+  <Version>1.2.0</Version>
+  <ApplicationIcon Condition="Exists('QingTime.ico')">QingTime.ico</ApplicationIcon>
+  <ApplicationManifest>app.manifest</ApplicationManifest>
+  <DebugType>embedded</DebugType>
+ </PropertyGroup>
+ <ItemGroup>
+   <PackageReference Include="Ical.Net" Version="5.2.4" />
+   <PackageReference Include="MailKit" Version="4.8.0" />
+   <None Update="ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+</Project>
