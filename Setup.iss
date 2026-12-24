@@ -1,5 +1,5 @@
 ﻿#define Title "私人定制"
-#define AppVersion "1.2.0"
+#define AppVersion "1.4.0"
 #ifndef Target
 #define Target "publish"
 #endif
@@ -12,7 +12,7 @@ AppName={#Title}
 AppVersion={#AppVersion}
 AppPublisher={#Title}
 AppVerName={#Title} {#AppVersion}
-VersionInfoVersion=1.2.0.0
+VersionInfoVersion=1.4.0.0
 Uninstallable=yes
 UninstallDisplayName={#Title}
 UninstallDisplayIcon={app}\QingTime.exe
@@ -31,7 +31,7 @@ MinVersion=10.0.17763
 WizardStyle=modern
 SetupIconFile=QingTime.ico
 OutputDir={#Out}
-OutputBaseFilename=私人定制-1.2.0-x64
+OutputBaseFilename=私人定制-1.4.0-x64
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=yes

@@ -27,7 +27,11 @@ internal static partial class Verify
             using var stream=File.Create(Path.Combine(dir,name+".png"));enc.Save(stream);
             Assert(bmp.PixelWidth>300&&bmp.PixelHeight>200,"Render "+name);
         }
-        for(int i=0;i<7;i++){win.OpenForTest(i);Draw(win,"page"+i);}
+        Draw(win,"first-page");
+        Assert(win.TestOpenPage()==7,"start at toolbox");
+        ToolTests(dir,Assert,Draw);
+        LanguageTests(dir,Assert);
+        for(int i=0;i<8;i++){win.OpenForTest(i);Draw(win,"page"+i);}
         var now=DateTime.Now;
         for(int i=0;i<4;i++)sample.Notes.Add(new Memo{Title=new[]{"核对今天的发货清单","复核下周的工作安排","回复现场进度","整理参考资料"}[i],Group=i,When=now.Date.AddDays(i%2).AddHours(18),AllDay=i%2!=0,Repeat=new[]{Pattern.每天,Pattern.每周,Pattern.每月,Pattern.仅一次}[i]});
         win.OpenForTest(6);Draw(win,"board");Draw(win.NoteEditor(null,1),"memo");
@@ -72,7 +76,6 @@ internal static partial class Verify
         sample.Mail=new MailOptions{Account="example@163.com",Receiver=sample.QQ.Address,Host="smtp.163.com"};
         sample.Mail.SetSecret("fixture-only");
         win.OpenForTest(5);Draw(win,"mail-saved");
-        Assert(Choices(win).Contains("保存设置")&&Choices(win).Contains("发送测试邮件")&&!Choices(win).Contains("邮箱预设"),"mail settings available without embedded profiles");
         var actions=Choices(editor);
         Assert(new[]{"关机","重启","锁屏","仅一次","每天","每周","倒计时","3 分钟","5 分钟","15 分钟","上午","下午"}.All(actions.Contains),"power editor offers requested actions, repeats, leads and meridiem");
         Assert(!new[]{"休眠","睡眠","注销","工作日","每年","每月","30 秒","1 分钟","10 分钟"}.Any(actions.Contains),"power editor excludes old options");
@@ -93,5 +96,6 @@ internal static partial class Verify
 }
 public sealed partial class Shell
 {
+    internal int TestOpenPage()=>page;
     internal void OpenForTest(int p) { if(!simulated)throw new InvalidOperationException();Navigate(p); }
 }

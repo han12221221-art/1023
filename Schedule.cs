@@ -122,6 +122,8 @@ public sealed class Config
     public DateTime StatsDay { get; set; }=DateTime.Today;
     public int Sessions { get; set; }
     public int Minutes { get; set; }
+    public string DeepSeekSecret {get;set;}="";
+    public int CaptureShortcut {get;set;}
     public QQOptions QQ {get;set;}=new();
     public MailOptions Mail { get; set; } = new();
     public DateTime LastFailedMailDay {get;set;}

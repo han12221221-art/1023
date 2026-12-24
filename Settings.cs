@@ -24,12 +24,13 @@ public sealed partial class Shell
         Item("audio","提醒音","电源提醒、日程和专注结束时播放系统提示音。",db.Chime,v=>{db.Chime=v;Save();});
 
         var main=Card(group);main.Padding=new(19,5,19,5);main.Into(panel);
+        CapturePrefs().M(0,13).Into(panel);
         var power=Cols(0,-1);
         V(T("电源任务",15,Ink,true),T("保留全部计划，停止自动执行。",13,Muted).M(0,5)).Into(power);
         Btn("停用所有电源计划",DisableAll,"alert","power",174,39).Into(power,1);
         Card(power,18).M(0,15).Into(panel);
         var foot=Cols(-1,0,-1);
-        H(new Brand(28),T("私人定制   v1.2.0",13,Muted).M(9)).Into(foot);
+        H(new Brand(28),T("私人定制   v1.4.0",13,Muted).M(9)).Into(foot);
         Btn("退出程序",Quit,"muted","exit",111,36,13).Into(foot,2);
         foot.M(5,17,0,0).Into(panel);
         return panel;

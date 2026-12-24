@@ -40,3 +40,15 @@ packages/
 *.rar
 Thumbs.db
 .DS_Store
+
+# 本地离线引擎、模型和构建缓存
+offline/
+.offline-cache/
+__pycache__/
+*.whl
+*.pyc
+*.pyd
+*.argosmodel
+*.traineddata
+*.nupkg
+*.partial

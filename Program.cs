@@ -14,6 +14,7 @@ internal static class Program
             Forms.Application.SetHighDpiMode(Forms.HighDpiMode.PerMonitorV2); var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/QingTime;component/Theme.xaml",UriKind.Relative)});
             if(args.Contains("--icon")) { Brand.MakeIcon(args[1]); return 0; }
+            System.Windows.Forms.Integration.WindowsFormsHost.EnableWindowsFormsInterop();
             if(args.Contains("--check")) return Verify.Run(args[1]);
             using var mutex=new Mutex(true,@"Local\QingTime.Single",out bool mine);
             using var wake=Wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\QingTime.Wake");
@@ -52,8 +53,9 @@ public sealed partial class Shell : Window
     readonly Dictionary<Guid,Alarm> warnings=new();
     readonly Border toast=Box(null,"#193761",11);
     readonly DispatcherTimer hideToast=new(){ Interval=TimeSpan.FromSeconds(3.3)};
-    readonly string[] labels={"定时关机","日程提醒","番茄专注","运行记录","软件设置","邮箱设置","备忘录"};
-    readonly string[] icons={"power","date","focus","log","settings","mail","memo"};
+    const int ToolsPage=7;
+    readonly string[] labels={"定时关机","日程提醒","番茄专注","运行记录","软件设置","邮箱设置","备忘录","小工具"};
+    readonly string[] icons={"power","date","focus","log","settings","mail","memo","tools"};
     Forms.NotifyIcon? tray;
     int page;
     Guid selected;
@@ -80,7 +82,7 @@ public sealed partial class Shell : Window
         Box(null,"#D8E8FA",0).Sized(1).Align(HorizontalAlignment.Right,VerticalAlignment.Stretch).Into(rail);
         var logo=H(new Brand(39){Effect=Shadow(10,3,.22,Blue)},T("私人定制",19,Ink,true).M(10));
         logo.M(20,24).Align(HorizontalAlignment.Left,VerticalAlignment.Top).Into(rail);
-        side.M(13,99,13,0).Into(rail);
+        side.M(13,88,13,0).Into(rail);
         var low=V().M(13,0,13,19).Align(HorizontalAlignment.Stretch,VerticalAlignment.Bottom).Into(rail);
         lower=low;
         body.M(26,0,26,20).Into(frame,1);
@@ -96,9 +98,9 @@ public sealed partial class Shell : Window
         toast.Visibility=Visibility.Collapsed;toast.IsHitTestVisible=false;toast.Padding=new(18,11,18,11);
         toast.Align(HorizontalAlignment.Center,VerticalAlignment.Bottom).M(0,0,0,8).Into(body,0,1);
         toast.Effect=Shadow();hideToast.Tick+=(_,_)=>{toast.Visibility=Visibility.Collapsed;hideToast.Stop();};
-        if(!simulated) MakeTray();
+        if(!simulated) { MakeTray(); BindCapture(); }
         Closing+=ClosingWindow;
-        Navigate(0);
+        Navigate(ToolsPage);
         if(!simulated) {timer.Tick+=(_,_)=>Tick();timer.Start();}
     }
     readonly StackPanel lower;
@@ -107,6 +109,8 @@ public sealed partial class Shell : Window
         var menu=new Forms.ContextMenuStrip{ShowImageMargin=false};
         void Entry(string title,Action run) => menu.Items.Add(title,null,(_,_)=>Dispatcher.InvokeAsync(run));
         Entry("打开私人定制",Restore);
+        Entry("截图",()=>BeginClip());
+        Entry("计算器",LaunchCalc);
         Entry("新建关机计划",()=>{Restore();Navigate(0);EditPlan(null);});
         Entry("添加日程提醒",()=>{Restore();Navigate(1);EditPlan(null,true);});
         Entry("番茄专注",()=>{Restore();Navigate(2);});
@@ -137,6 +141,7 @@ public sealed partial class Shell : Window
     {
         if(quitting)return;
         quitting=true;timer.Stop();hideToast.Stop();
+        CloseTools();
         if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}
         foreach(var a in warnings.Values.ToList())a.End();
         Application.Current.Shutdown();

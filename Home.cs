@@ -7,26 +7,26 @@ public sealed partial class Shell
         page=index;
         heading.Text=labels[index];
         host.Children.Clear(); live.Clear(); side.Children.Clear(); lower.Children.Clear();
-        foreach(int i in new[]{0,1,2,6,3,4,5})
+        foreach(int i in new[]{ToolsPage,0,1,2,6,3,4,5})
         {
             int id=i;
             bool active=i==index;
-            bool high=i<3||i==6;
+            bool high=i<3||i==6||i==ToolsPage;
             string fg=active?White:high?"#334D73":"#526B8D";
             var b=Btn(labels[i],()=>Navigate(id),active?"main":"plain","",double.NaN,high?46:41);
             b.HorizontalContentAlignment=HorizontalAlignment.Left;
             b.Padding=new(17,0,0,0);
             b.Content=H(Ico(icons[i],high?21:19,fg).M(0,0,13),T(labels[i],high?15:14,fg,active));
             if(i==3)Box(null,"#D5E4F5").Sized(double.NaN,1).M(9,0,9,11).Into(lower);
-            b.M(0,0,0,high?9:3).Into(high?side:lower);
+            b.M(0,0,0,high?6:3).Into(high?side:lower);
         }
         int n=db.Plans.Count(p=>!p.Reminder);
-        double wanted=index switch{0=>536+Math.Clamp(n-1,0,2)*68,1=>645,2=>570,3=>560,4=>546,6=>626,_=>581};
+        double wanted=index switch{0=>536+Math.Clamp(n-1,0,2)*68,1=>645,2=>570,3=>560,4=>634,6=>626,ToolsPage=>558,_=>581};
         var work=SystemParameters.WorkArea;
         double factor=Math.Min(1,Math.Min((work.Height-28)/(wanted+2),(work.Width-28)/924));
         frame.Height=wanted; Width=Math.Floor(924*factor)+28; Height=Math.Floor((wanted+2)*factor)+28;
         if(IsVisible) { Top=Math.Max(work.Top-7,Math.Min(Top,work.Bottom-Height+7)); Left=Math.Max(work.Left-7,Math.Min(Left,work.Right-Width+7)); }
-        UIElement content=index switch{0=>Home(),1=>Agenda(),2=>FocusPage(),3=>History(),4=>Prefs(),6=>MemoPage(),_=>MailPage()};
+        UIElement content=index switch{0=>Home(),1=>Agenda(),2=>FocusPage(),3=>History(),4=>Prefs(),6=>MemoPage(),ToolsPage=>ToolsHome(),_=>MailPage()};
         content.Into(host);
         PaintTime(DateTime.Now);
     }
