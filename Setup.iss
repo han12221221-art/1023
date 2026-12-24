@@ -1,5 +1,5 @@
 ﻿#define Title "私人定制"
-#define AppVersion "1.5.0"
+#define AppVersion "1.6.0"
 #ifndef Target
 #define Target "publish"
 #endif
@@ -12,7 +12,7 @@ AppName={#Title}
 AppVersion={#AppVersion}
 AppPublisher={#Title}
 AppVerName={#Title} {#AppVersion}
-VersionInfoVersion=1.5.0.0
+VersionInfoVersion={#AppVersion}.0
 Uninstallable=yes
 UninstallDisplayName={#Title}
 UninstallDisplayIcon={app}\QingTime.exe
@@ -31,7 +31,7 @@ MinVersion=10.0.17763
 WizardStyle=modern
 SetupIconFile=QingTime.ico
 OutputDir={#Out}
-OutputBaseFilename=私人定制-1.5.0-x64
+OutputBaseFilename=私人定制-{#AppVersion}-x64
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=yes
@@ -56,6 +56,7 @@ Name: "{group}\卸载{#Title}"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\{#Title}"; Filename: "{app}\QingTime.exe"; Tasks: desktopicon
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "QingTime"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "QingTime"; ValueData: """{app}\QingTime.exe"" --tray"; Check: EnableTrayStartup
 [Run]
 Filename: "{app}\QingTime.exe"; Description: "启动私人定制"; Flags: postinstall nowait skipifsilent
 [UninstallRun]
@@ -68,9 +69,23 @@ Type: files; Name: "{localappdata}\QingTime\power-*.pending"
 Type: files; Name: "{localappdata}\QingTime\power-*.audit.tmp"
 Type: dirifempty; Name: "{localappdata}\QingTime"
 [Code]
+var
+  StartInTray: Boolean;
+
 function WasInstalled: Boolean;
 begin
   Result := RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B9A721A9-B9C2-47CD-9F28-26F1E2C19168}_is1');
+end;
+function InitializeSetup: Boolean;
+begin
+  { Read the previous choice before Setup writes the uninstall key. }
+  StartInTray := (not WasInstalled) or
+    RegValueExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'QingTime');
+  Result := True;
+end;
+function EnableTrayStartup: Boolean;
+begin
+  Result := StartInTray;
 end;
 procedure InitializeWizard;
 begin

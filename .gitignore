@@ -1,5 +1,7 @@
 # 本机数据、邮箱预设和日历
 *.bundle
+*.srdz
+PersonalSetup.cs
 *.ics
 *.ical
 *.pfx

@@ -11,7 +11,7 @@
   <Product>私人定制</Product>
   <AssemblyTitle>私人定制</AssemblyTitle>
   <Company>私人定制</Company>
-  <Version>1.5.0</Version>
+  <Version>1.6.0</Version>
   <ApplicationIcon Condition="Exists('QingTime.ico')">QingTime.ico</ApplicationIcon>
   <ApplicationManifest>app.manifest</ApplicationManifest>
   <DebugType>embedded</DebugType>

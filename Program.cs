@@ -61,6 +61,7 @@ public sealed partial class Shell : Window
     int page;
     Guid selected;
     bool quitting, ticking, storageError;
+    long savedRevision;
     string? lastStamp;
     public Shell(Config data,bool testing=false)
     {
@@ -125,7 +126,7 @@ public sealed partial class Shell : Window
         Entry("添加日程提醒",()=>{Restore();Navigate(1);EditPlan(null,true);});
         Entry("番茄专注",()=>{Restore();Navigate(2);});
         menu.Items.Add(new Forms.ToolStripSeparator());
-        Entry("暂停 / 恢复最近计划",()=>{if(Nearest(true) is {} p)engine.Pause(p,DateTime.Now);else Bubble("还没有已启用的计划");});
+        Entry("暂停 / 恢复最近计划",()=>{if(Nearest(true) is {} p)TogglePause(p);else Bubble("还没有已启用的计划");});
         Entry("仅取消最近一次",()=>{if(db.Plans.Where(x=>!x.Reminder&&!x.IdleLock&&x.Enabled&&!x.Paused).OrderBy(x=>x.Due).FirstOrDefault() is {} p)engine.Change(p,Response.Skip,DateTime.Now,p.Serial);else Bubble("没有待执行的任务");});
         Entry("停用所有电源计划",()=>{Restore();DisableAll();});
         menu.Items.Add(new Forms.ToolStripSeparator()); Entry("退出私人定制",Quit);
@@ -161,7 +162,7 @@ public sealed partial class Shell : Window
     bool Save()
     {
         if(simulated)return true;
-        try { Disk.Save(db); storageError=false; return true; }
+        try { Disk.Save(db); savedRevision++; storageError=false; return true; }
         catch(Exception ex) {
             if(!storageError) {Bubble("保存失败，电源任务将暂停执行。"); Toast("保存失败 · "+ex.Message);}
             storageError=true; return false;
@@ -183,7 +184,7 @@ public sealed partial class Shell : Window
             if(Program.Stop?.WaitOne(0)==true){Quit();return;}
             if(Program.Wake?.WaitOne(0)==true) Restore();
             var now=DateTime.Now;
-            if(db.StatsDay!=now.Date) {db.StatsDay=now.Date;db.Sessions=db.Minutes=0;Save();if(page is 2 or 6)Navigate(page);}
+            if(db.StatsDay!=now.Date) {db.ChangeDay(now.Date);Save();if(page is 2 or 6)Navigate(page);}
             if(!simulated){
                 NightCheck(now);
                 if(now>=powerPoll){
@@ -262,8 +263,9 @@ public sealed partial class Shell : Window
         if(!db.ReserveNight(now))return;
         if(!Save())return; // reserve before SMTP to avoid duplicate deliveries after a restart
         try{
-            await db.Mail.Send("晚上 11 点电脑仍在运行",$"电脑 {Environment.MachineName} 在 {now:yyyy-MM-dd} 晚上 11 点仍处于开机状态。");
-            db.Record("未关机提醒","邮件已发送");
+            var time=Fmt.Clock(now);
+            await db.Mail.Send(time+" 电脑仍在运行",$"电脑 {Environment.MachineName} 在 {now:yyyy-MM-dd} {time} 仍处于开机状态。");
+            db.Record("未关机提醒",time+" 邮件已发送");
         }catch(Exception ex){db.Record("未关机提醒","邮件未发出 · "+MailOptions.Reason(ex));}
         Save();
         if(page==3)Navigate(3);

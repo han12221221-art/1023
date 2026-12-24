@@ -38,6 +38,12 @@ public sealed class Plan
     public DateTime Due { get; set; }
     public DateTime Ready { get; set; }
     public int Hold { get; set; }
+    public bool ReviewBeforeStart { get; set; }
+    public double CycleSeconds {get;set;}
+    [JsonIgnore] public double ProgressSpan=>IdleLock?IdleMinutes*60d:
+        CycleSeconds>0?CycleSeconds:Math.Max(1,(Due-Ready).TotalSeconds);
+    public double FractionLeft(DateTime now) => !Enabled||ReviewBeforeStart||IdleLock&&Paused?0:
+        Math.Clamp((Paused?Hold:(Due-now).TotalSeconds)/ProgressSpan,0,1);
     public bool Changed { get; set; }
     public bool Silent { get; set; }
     public bool Lunar { get; set; }
@@ -49,7 +55,7 @@ public sealed class Plan
     public DateTime? LastDone { get; set; }
     [JsonIgnore] public bool Reminder => Job == Job.提醒;
     [JsonIgnore] public bool Single => Instances==null && Repeat is Pattern.仅一次 or Pattern.倒计时;
-    [JsonIgnore] public bool Paused => Hold > 0;
+    [JsonIgnore] public bool Paused => ReviewBeforeStart||Hold>0;
     [JsonIgnore] public bool Opened, Sounded;
     [JsonIgnore] public int Serial;
     [JsonIgnore] public string Clock => IdleLock?IdleMinutes+" 分钟":Repeat == Pattern.倒计时 ? Fmt.Span(Duration) : Fmt.Clock(Start,Start.Second!=0);
@@ -105,7 +111,8 @@ public sealed class Plan
         from.AddMinutes(Math.Min(Math.Max(1,IdleMinutes),Math.Floor((DateTime.MaxValue-from).TotalMinutes)));
     public void SetDue(DateTime due,DateTime now,bool changed=false)
     {
-        Due=due; Ready=now; Enabled=due!=default; Hold=0;
+        Due=due; Ready=now; Enabled=due!=default; Hold=0; ReviewBeforeStart=false;
+        CycleSeconds=Enabled?Math.Max(1,(due-now).TotalSeconds):0;
         if(!changed)AutoDelays=0;
         Changed=changed; Silent=false; Opened=false; Sounded=false; Serial++;
     }
@@ -117,7 +124,7 @@ public sealed class Plan
     }
 }
 
-public sealed class Config
+public sealed partial class Config
 {
     public List<Plan> Plans { get; set; } = new() { new Plan() };
     public bool Guard { get; set; }=true;
@@ -134,11 +141,12 @@ public sealed class Config
     public QQOptions QQ {get;set;}=new();
     public MailOptions Mail { get; set; } = new();
     public DateTime LastNightMail {get;set;}
+    public int ReminderMinute {get;set;}=23*60;
     public bool RetryBlockedShutdown {get;set;}=true;
     public List<Memo> Notes {get;set;}=new();
     public bool ReserveNight(DateTime now)
     {
-        if(!Mail.Enabled||now.Hour!=23||now.Minute!=0||LastNightMail.Date>=now.Date)return false;
+        if(!Mail.Enabled||now.Hour*60+now.Minute!=ReminderMinute||LastNightMail.Date>=now.Date)return false;
         LastNightMail=now.Date;
         return true;
     }
@@ -196,9 +204,13 @@ public sealed class Engine
     }
     public void Pause(Plan p,DateTime now)
     {
-        if(!p.Enabled||p.Reminder) return;
+        if(!p.Enabled||p.Reminder||p.ReviewBeforeStart) return;
         if(p.IdleLock&&p.Paused)p.Arm(now);
-        else if (p.Paused) p.SetDue(now.AddSeconds(p.Hold),now,true);
+        else if (p.Paused) {
+            var total=p.ProgressSpan;
+            p.SetDue(now.AddSeconds(p.Hold),now,true);
+            p.CycleSeconds=total;
+        }
         else {
             p.Hold=p.IdleLock?1:Math.Max(1,(int)Math.Ceiling((p.Due-now).TotalSeconds));
             p.Serial++; p.Opened=false;

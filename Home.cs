@@ -7,21 +7,21 @@ public sealed partial class Shell
         page=index;
         heading.Text=labels[index];
         host.Children.Clear(); live.Clear(); side.Children.Clear(); lower.Children.Clear();
-        foreach(int i in new[]{ToolsPage,0,1,2,6,3,4,5})
+        foreach(int i in new[]{ToolsPage,0,6,1,2,4,5})
         {
             int id=i;
-            bool active=i==index;
+            bool active=i==index||index==3&&i==4;
             bool high=i<3||i==6||i==ToolsPage;
             string fg=active?White:high?"#334D73":"#526B8D";
             var b=Btn(labels[i],()=>Navigate(id),active?"main":"plain","",double.NaN,high?46:41);
             b.HorizontalContentAlignment=HorizontalAlignment.Left;
             b.Padding=new(17,0,0,0);
             b.Content=H(Ico(icons[i],high?21:19,fg).M(0,0,13),T(labels[i],high?15:14,fg,active));
-            if(i==3)Box(null,"#D5E4F5").Sized(double.NaN,1).M(9,0,9,11).Into(lower);
+            if(i==4)Box(null,"#D5E4F5").Sized(double.NaN,1).M(9,0,9,11).Into(lower);
             b.M(0,0,0,high?6:3).Into(high?side:lower);
         }
         int n=db.Plans.Count(p=>!p.Reminder);
-        double wanted=index switch{0=>536+Math.Clamp(n-1,0,2)*68,1=>645,2=>570,3=>560,4=>634,6=>626,ToolsPage=>632,_=>581};
+        double wanted=index switch{0=>607+Math.Clamp(n-1,0,2)*71,1=>645,2=>570,3=>560,4=>634,6=>626,ToolsPage=>515,_=>669};
         var work=SystemParameters.WorkArea;
         double factor=Math.Min(1,Math.Min((work.Height-28)/(wanted+2),(work.Width-28)/924));
         frame.Height=wanted; Width=Math.Floor(924*factor)+28; Height=Math.Floor((wanted+2)*factor)+28;
@@ -34,58 +34,58 @@ public sealed partial class Shell
     {
         var plans=db.Plans.Where(p=>!p.Reminder).ToList();
         var p=plans.FirstOrDefault(q=>q.Id==selected)??Nearest(true)??plans.FirstOrDefault();
-        var root=Rows(232,60,0,65);
+        var root=Rows(242,53,0,65,78);
         var hero=new Grid();
         var card=Card(hero);
         card.Background=Grad("#FFFFFF","#DFEEFF",10);
         card.BorderBrush=B("#D4E6FF");card.Into(root);
         new Sky().Into(hero);
-        var area=Cols(238,0);
+        var area=Cols(248,0);
         area.Into(hero);
-        var dial=new Grid{Width=208,Height=208};
-        var rim=new Dial(208);
-        rim.Into(dial);
-        var clock=T("",p?.Repeat==Pattern.倒计时?27:38,Blue,true,true).Align();
-        var action=T("",13,Muted).Align().M(0,4);
-        var dialBtn=Btn("",()=>EditPlan(p),"plain","",143,91);
-        dialBtn.Content=V(clock,action);dialBtn.Tip("点击修改时间");
-        dialBtn.Into(dial);dial.Into(area);
+        var rim=new Dial(201);
+        var action=T("",13,Blue,true).Align().M(0,1);
+        var dialBtn=Btn("",()=>EditPlan(p),"plain","",237,232);
+        dialBtn.Content=V(rim,action);dialBtn.Tip("表针显示当前时间，外圈显示剩余比例。点击修改计划");
+        dialBtn.Into(area);
+        rim.Sample=at=>DialState.Clock(at,p?.IdleLock==true&&(locked||locksPaused>at||p.PauseForRemote&&remoteNow)
+            ?0:p?.FractionLeft(at)??0);
+        rim.Refresh(DateTime.Now);
         var desc=V().Align(HorizontalAlignment.Left);
         desc.Into(area,1);
         var name=T(p?.Name??"设置关机时间",21,Ink,true); name.MaxWidth=209;
         bool on=p?.Enabled==true, paused=p?.Paused==true;
         var badge=Pill(on?paused?"已暂停":"进行中":p==null?"新计划":"未启用",on?paused?"#AC6804":Teal:Muted,on?paused?"#FFF4D8":"#DDF8F1":"#E6EFFA");
         H(name.Tip(name.Text),badge.M(12,1)).Into(desc);
-        var detail=T("",14,"#536E92").M(0,10).Into(desc);detail.MaxWidth=312;
-        var state=T("",14,Blue,true).M(0,8).Into(desc);
-        var buttons=H().M(0,21).Into(desc);
+        var detail=T("",14,"#536E92").M(0,10).Into(desc);detail.MaxWidth=365;
+        var state=T("",15,Blue,true).M(0,6).Into(desc);
+        var buttons=H().M(0,17).Into(desc);
         bool idle=p?.IdleLock==true;
         if(on&&p!=null){
-            Btn(paused?"恢复计时":"暂停计时",()=>engine.Pause(p,DateTime.Now),"main",paused?"play":"pause",118,41).Into(buttons);
-            if(idle)Btn("暂停 1 小时",PauseLocks,"outline","",112,41).M(11).Into(buttons);
-            else Btn("仅取消本次",()=>engine.Change(p,Response.Skip,DateTime.Now,p.Serial),"outline","",112,41).M(11).Into(buttons);
+            Btn(p.ReviewBeforeStart?"核对计划":paused?"恢复计时":"暂停计时",()=>TogglePause(p),"main",paused?"play":"pause",118,41).Into(buttons);
+            if(p.ReviewBeforeStart)Btn("停用计划",()=>Enable(p,false),"outline","",112,41).M(11).Into(buttons);
+            else if(idle)Btn("暂停 1 小时",PauseLocks,"outline","",112,41).M(11).Into(buttons);
+            else if(!paused)Btn("仅取消本次",()=>engine.Change(p,Response.Skip,DateTime.Now,p.Serial),"outline","",112,41).M(11).Into(buttons);
         } else {
             Btn(p==null?"新建计划":"启用计划",()=>{ if(p==null)EditPlan(null);else Enable(p,true); },"main",p==null?"plus":"power",125,42,15).Into(buttons);
             Btn(idle?"锁屏设置":"预览提醒",()=>{if(idle)EditPlan(p);else PreviewAlert(p);},"outline","bell",115,42).M(11).Into(buttons);
         }
         live.Add(now=>{
             if(p?.IdleLock==true){
-                clock.FontSize=p.IdleMinutes>9999?20:36;
-                clock.Text=p.IdleMinutes.ToString();action.Text="分钟  ·  空闲锁屏";
+                action.Text="空闲 "+p.IdleMinutes+" 分钟后锁屏";
                 detail.Text=p.PauseForRemote?"检测到远程连接时暂停":"持续空闲后锁定 Windows";
-                state.Text=!on?"未启用":paused?"已暂停":LockLabel(p,now);
-                rim.Fraction=on?Math.Clamp(1-(p.Due-now).TotalMinutes/p.IdleMinutes,0,1):.78;
+                state.Text=p.ReviewBeforeStart?"已恢复，请核对后再启用":!on?"未启用":paused?"已暂停":LockLabel(p,now);
                 return;
             }
             bool countdown=p?.Repeat==Pattern.倒计时;
-            var tm=p==null?now.Date.AddHours(23.5):on?(paused?now.AddSeconds(p.Hold):p.Due):p.Start;
+            var tm=p==null?now.Date.AddHours(23.5):on?p.Due:p.Start;
             string job=(p?.Job??Job.关机).ToString();
-            clock.FontFamily=Num;
-            clock.Text=countdown?(on?Fmt.Left(p!,now):p!.Clock):tm.ToString("hh:mm");
-            action.Text=countdown?"倒计时":Fmt.Half(tm)+"  ·  "+job+"时间";
-            rim.Fraction=on?1-Math.Clamp((p!.Paused?p.Hold:(p.Due-now).TotalSeconds)/Math.Max(1,(p.Due-p.Ready).TotalSeconds),.015,.96):.78;
-            detail.Text=p==null?"点击表盘，设置你的第一个计划": (on?(p!.Changed?(p.AutoDelays>0?"已顺延 "+p.AutoDelays+" 次  ·  ":"本次 ")+Fmt.Time(tm):p.Rule+"  ·  "+(countdown?Fmt.Time(tm):p.Clock)) : p!.Rule+"  ·  "+p.Clock)+"  "+job;
-            state.Text=on?(paused?"已暂停    ":"距"+job+"    ")+Fmt.Left(p!,now):p!=null?"提前 "+Fmt.Lead(p.Lead)+" 提醒":"尚未设置自动关机";
+            action.Text=p==null?"点击表盘新建计划":paused?"已暂停  ·  "+job:
+                countdown&&!on?p.Clock+" 后"+job:Fmt.Clock(tm,tm.Second!=0)+"  "+job;
+            detail.Text=p==null?"点击表盘，设置你的第一个计划":p.Rule+"  ·  提前 "+Fmt.Lead(p.Lead)+" 提醒"
+                +(p.AutoDelays>0?"  ·  已顺延 "+p.AutoDelays+" 次":"");
+            state.Text=p?.ReviewBeforeStart==true?"已恢复，请核对后再启用":
+                on?(paused?"剩余    ":"距"+job+"    ")+Fmt.Left(p!,now):"启用后显示剩余时间";
+            state.FontSize=on&&p?.ReviewBeforeStart!=true?25:15;
         });
         var line=Cols(-1,0,-1,-1).Into(root,0,1);
         T("我的计划",17,Ink,true).Into(line);
@@ -101,8 +101,9 @@ public sealed partial class Shell
         V(T("防误关机",14,Ink,true),T("执行前 15 分钟起，有键鼠操作就顺延 20 分钟并复查",12,Muted).M(0,2)).Align(HorizontalAlignment.Left).Into(guard,1);
         Switch(db.Guard,v=>{db.Guard=v;Save();}, "也会在弹窗倒计时期间检测键鼠操作").Into(guard,2);
         var opt=Btn("提醒设置",()=>GuardDialog(p),"outline","bell",114,36,13).M(16).Into(guard,3);
-        opt.Tip("调整当前计划的提醒时间");
+        opt.ToolTip="调整当前计划的提醒时间";
         var footer=Box(guard,"#EDF4FF",13);footer.Padding=new(15,0,8,0);footer.M(0,5,0,0).Into(root,0,3);
+        MonitorCard().M(0,10).Into(root,0,4);
         return root;
     }
     Border PlanRow(Plan p,bool chosen)
@@ -121,6 +122,11 @@ public sealed partial class Shell
         Switch(p.Enabled,v=>Enable(p,v),p.Enabled?"停用此计划":"启用此计划").M(10).Into(row,6);
         tile.MouseLeftButtonDown+=(_,e)=>{if(e.Handled)return;selected=p.Id;Navigate(0);};
         return tile;
+    }
+    void TogglePause(Plan p)
+    {
+        if(p.ReviewBeforeStart){if(!simulated){Restore();Navigate(0);EditPlan(p);}return;}
+        engine.Pause(p,DateTime.Now);
     }
     bool CheckConflict(Plan p)
     {

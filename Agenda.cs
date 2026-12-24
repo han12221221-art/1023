@@ -83,9 +83,9 @@ public sealed partial class Shell
         var box=Cols(306,0);
         Card(box,15).Into(outer);
         var face=new Grid();
-        var ring=new Dial(245,pom.Rest);
+        var ring=new Dial(264,true,pom.Rest,pom.Running&&!pom.OnHold);
         ring.Into(face);
-        var time=T("",45,pom.Rest?Teal:Blue,true,true).Align();
+        var time=T("",39,pom.Rest?Teal:Blue,true,true).Align();
         var label=T(pom.OnHold?"已暂停":pom.Rest?"放松休息":pom.Running?"专注中":"准备专注",15,Muted).Align();
         V(time,label.M(0,4)).Align().Into(face);
         face.Into(box);
@@ -115,11 +115,18 @@ public sealed partial class Shell
         },"main",pom.Running&&!pom.OnHold?"pause":"play",double.NaN,43,15).Into(actions);
         if(pom.Running)Btn("结束",()=>{pom.Reset();Navigate(2);},"soft","",73,43).M(10).Into(actions,1);
         actions.M(0,25).Into(controls);
-        live.Add(now=>{
-            var seconds=pom.Running?pom.Left(now):duration*60;
-            time.Text=$"{seconds/60:00}:{seconds%60:00}";
-            ring.Fraction=pom.Running?1d*seconds/pom.Total:1;
-        });
+        int last=-1;
+        ring.Sample=now=>{
+            double left=pom.Running?pom.Seconds(now):duration*60;
+            int seconds=(int)Math.Ceiling(left);
+            if(last!=seconds){
+                last=seconds;
+                time.FontSize=seconds>=6000?33:39;
+                time.Text=$"{seconds/60:00}:{seconds%60:00}";
+            }
+            return DialState.Countdown(left,pom.Running?pom.Total:duration*60);
+        };
+        ring.Refresh(DateTime.Now);
         var stats=Cols(0,1,0);
         H(IconBox("focus"),T("今日专注",14,Muted).M(12,0,18),T(db.Sessions.ToString(),23,Ink,true,true),T("  轮",13,Muted)).Align().Into(stats);
         Box(null,Line).Sized(1,35).Align().Into(stats,1);

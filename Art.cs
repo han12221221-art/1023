@@ -31,35 +31,116 @@ public sealed class Brand : FrameworkElement
         foreach(var blob in blobs)writer.Write(blob);
     }
 }
-public sealed class Dial : FrameworkElement
+// Hand positions are measured in turns clockwise from twelve. All hands
+// and the progress track sample the same instant, without counting ticks.
+internal readonly record struct DialState(double Hour,double Minute,double Second,double Remaining)
 {
-    double progress;
-    readonly bool rest;
-    public double Fraction {get=>progress;set {progress=Math.Clamp(value,0,1);InvalidateVisual();}}
-    public Dial(double width,bool rest=false){Width=Height=width;this.rest=rest;}
+    internal static DialState Clock(DateTime now,double remaining){
+        double s=now.TimeOfDay.TotalSeconds;
+        return new(s%43200/43200,s%3600/3600,s%60/60,Math.Clamp(remaining,0,1));
+    }
+    internal static DialState Countdown(double seconds,int total){
+        double s=Math.Clamp(seconds,0,Math.Max(0,total));
+        return new(0,s%3600/3600,s%60/60,total>0?s/total:0);
+    }
+}
+internal sealed class Dial : FrameworkElement
+{
+    readonly bool countdown;
+    readonly string accent,glow;
+    readonly DrawingGroup face=new();
+    readonly Pen track,hour,minute,second;
+    static readonly Point center=new(112,112);
+    DialState state;
+    internal Func<DateTime,DialState>? Sample;
+    internal Dial(double width,bool countdown=false,bool rest=false,bool animate=true)
+    {
+        Width=Height=width;this.countdown=countdown;
+        accent=rest?"#04977F":"#2075F9";glow=rest?"#C4F1EC":"#D6E9FF";
+        track=new Pen(Grad(rest?"#43D7BC":"#54B7FF",rest?"#00967D":"#135FFA",38),6.2)
+            {StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+        track.Freeze();
+        hour=Stroke("#173562",6.1);
+        minute=Stroke(accent,countdown?4.6:4.3);
+        second=Stroke("#F67950",countdown?2.1:1.65);
+        BuildFace();
+        if(!animate)return;
+        var timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(40)};
+        timer.Tick+=(_,_)=>{
+            if(Window.GetWindow(this)?.WindowState!=WindowState.Minimized)Refresh(DateTime.Now);
+        };
+        void Sync(){
+            if(IsLoaded&&IsVisible){Refresh(DateTime.Now);timer.Start();}
+            else timer.Stop();
+        }
+        IsVisibleChanged+=(_,_)=>Sync();Loaded+=(_,_)=>Sync();Unloaded+=(_,_)=>timer.Stop();
+    }
+    internal void Refresh(DateTime now){
+        if(Sample==null)return;
+        var current=Sample(now);
+        if(state!=current){state=current;InvalidateVisual();}
+    }
+    static Pen Stroke(string color,double width){
+        var pen=new Pen(B(color),width){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+        pen.Freeze();return pen;
+    }
+    static Point Pt(double turns,double r)=>new(112+Math.Sin(turns*Math.Tau)*r,112-Math.Cos(turns*Math.Tau)*r);
+    void BuildFace()
+    {
+        using(var dc=face.Open()){
+            var plate=new RadialGradientBrush();plate.GradientStops.Add(new(C(White),.74));
+            plate.GradientStops.Add(new(C("#F0F7FF"),1));
+            dc.DrawEllipse(B("#B8FFFFFF"),new Pen(B(glow),1),center,111,111);
+            dc.DrawEllipse(plate,new Pen(B(glow),6),center,101,101);
+            var major=Stroke(accent,2.15);var thin=Stroke("#AFCAEB",1.15);
+            for(int i=0;i<60;i++){
+                bool mark=i%5==0;
+                dc.DrawLine(mark?major:thin,Pt(i/60d,mark?83:88),Pt(i/60d,92));
+            }
+            if(countdown){
+                // The minute and second indicators travel outside the numeric readout.
+                dc.DrawEllipse(B(White),Stroke(glow,1),center,58,58);
+            }else{
+                for(int i=0;i<12;i++){
+                    var at=Pt(i/12d,68);
+                    var label=new FormattedText((i==0?12:i).ToString(),CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,new Typeface(Num,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal),
+                        i%3==0?16:13,B(i%3==0?Ink:"#6681A6"),VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                    dc.DrawText(label,new(at.X-label.Width/2,at.Y-label.Height/2));
+                }
+            }
+        }
+        face.Freeze();
+    }
     protected override void OnRender(DrawingContext dc)
     {
         double scale=ActualWidth/224;
         dc.PushTransform(new ScaleTransform(scale,scale));
-        var mid=new Point(112,112);
-        string tint=rest?"#1CBAA1":"#247AFF", glow=rest?"#C4F1EC":"#D6E9FF";
-        var plate=new RadialGradientBrush();plate.GradientStops.Add(new(C("#FFFFFF"),.62));plate.GradientStops.Add(new(C(rest?"#EEFFFA":"#F1F7FF"),.94));plate.GradientStops.Add(new(C("#FFFFFF"),1));
-        dc.DrawEllipse(B("#68FFFFFF"),new Pen(B(glow),1),mid,111,111);
-        dc.DrawEllipse(plate,new Pen(B(glow),6),mid,101,101);
-        static Point Pt(double d,double r)=>new(112+Math.Sin(d*Math.PI*2)*r,112-Math.Cos(d*Math.PI*2)*r);
-        for(int i=0;i<60;i++){
-            var major=i%5==0; var pen=new Pen(B(major?tint:"#ABC9EC"),major?1.9:1.1){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
-            dc.DrawLine(pen,Pt(i/60d,major?81:86),Pt(i/60d,90));
-        }
-        if(progress>0){
-            var arc=new StreamGeometry();
-            var end=Pt(Math.Min(.99995,progress),101);
-            using(var c=arc.Open()){
-                c.BeginFigure(Pt(0,101),false,false);
-                c.ArcTo(end,new(101,101),0,progress>.5,SweepDirection.Clockwise,true,false);
+        dc.DrawDrawing(face);
+        var left=state.Remaining;
+        if(left>0){
+            var end=Pt(left,101);
+            if(left>=1)dc.DrawEllipse(null,track,center,101,101);
+            else{
+                var arc=new StreamGeometry();
+                using(var c=arc.Open()){
+                    c.BeginFigure(Pt(0,101),false,false);
+                    c.ArcTo(end,new(101,101),0,left>.5,SweepDirection.Clockwise,true,false);
+                }
+                dc.DrawGeometry(null,track,arc);
             }
-            dc.DrawGeometry(null,new Pen(Grad(rest?"#61E0C9":"#50B5FF",rest?"#04A18B":"#1261FF",30),6.3){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round},arc);
-            dc.DrawEllipse(B(tint),new Pen(B(White),2.3),end,6.6,6.6);
+            dc.DrawEllipse(B(accent),new Pen(B(White),2),end,5.2,5.2);
+        }
+        if(countdown){
+            dc.DrawLine(minute,Pt(state.Minute,60),Pt(state.Minute,79));
+            dc.DrawEllipse(B(accent),null,Pt(state.Minute,60),3.6,3.6);
+            dc.DrawLine(second,Pt(state.Second,62),Pt(state.Second,90));
+            dc.DrawEllipse(second.Brush,null,Pt(state.Second,89),2.7,2.7);
+        }else{
+            dc.DrawLine(hour,Pt(state.Hour,-6),Pt(state.Hour,43));
+            dc.DrawLine(minute,Pt(state.Minute,-7),Pt(state.Minute,59));
+            dc.DrawLine(second,Pt(state.Second,-15),Pt(state.Second,83));
+            dc.DrawEllipse(B(White),new Pen(second.Brush,2.6),center,4,4);
         }
         dc.Pop();
     }

@@ -91,6 +91,7 @@ public static class Ui
     }
     public static string IconFor(Job j) => j switch { Job.关机=>"power",Job.重启=>"restart",Job.睡眠=>"moon",Job.休眠=>"moon",Job.锁屏=>"lock",Job.注销=>"exit",_=>"bell"};
     static readonly Dictionary<string,string> Paths = new(){
+    ["database"]="M3,6 A9,3.5 0 1 0 21,6 A9,3.5 0 1 0 3,6 M3,6 V18 A9,3.5 0 0 0 21,18 V6 M3,12 A9,3.5 0 0 0 21,12",
     ["tools"]="M4,3 H9 Q10,3 10,4 V9 Q10,10 9,10 H4 Q3,10 3,9 V4 Q3,3 4,3 Z M17.5,2 L22,6.5 17.5,11 13,6.5 Z M4,14 H9 Q10,14 10,15 V20 Q10,21 9,21 H4 Q3,21 3,20 V15 Q3,14 4,14 Z M15,14 H20 Q21,14 21,15 V20 Q21,21 20,21 H15 Q14,21 14,20 V15 Q14,14 15,14 Z",
     ["capture"]="M3,9 V5 Q3,3 5,3 H9 M15,3 H19 Q21,3 21,5 V9 M21,15 V19 Q21,21 19,21 H15 M9,21 H5 Q3,21 3,19 V15 M12,7 V17 M7,12 H17",
     ["ocr"]="M3,8 V4 H8 M16,4 H21 V8 M21,16 V20 H16 M8,20 H3 V16 M8,8.5 H16 M12,8.5 V16 M10,16 H14",

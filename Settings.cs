@@ -30,7 +30,7 @@ public sealed partial class Shell
         Btn("停用所有电源计划",DisableAll,"alert","power",174,39).Into(power,1);
         Card(power,18).M(0,15).Into(panel);
         var foot=Cols(-1,0,-1);
-        H(new Brand(28),T("私人定制   v1.5.0",13,Muted).M(9)).Into(foot);
+        H(new Brand(28),T("私人定制   v1.6.0",13,Muted).M(9)).Into(foot);
         Btn("退出程序",Quit,"muted","exit",111,36,13).Into(foot,2);
         foot.M(5,17,0,0).Into(panel);
         return panel;
@@ -40,10 +40,15 @@ public sealed partial class Shell
     {
         var old=db.Mail;
         var stack=V();
-        var head=Cols(-1,0,-1);
+        var head=Cols(-1,0,-1,-1);
         IconBox("mail",Blue,"#EDF5FF",42).M(0,0,13).Into(head);
-        V(T("每晚 11 点未关机提醒",15,Ink,true),T("到点仍开机就发一封。锁屏、顺延、取消或没有关机计划也提醒。",12,Muted).M(0,4)).Into(head,1);
-        var enabled=Switch(old.Enabled,_=>{},"启用未关机邮件").Into(head,2);
+        V(T("每日未关机提醒",15,Ink,true),T("到点仍开机就发一封，锁屏、顺延或取消也提醒。",12,Muted).M(0,4)).Into(head,1);
+        bool pm=db.ReminderMinute>=720;
+        var half=Well(Selector(new[]{"上午","下午"},pm?1:0,i=>pm=i==1)).Sized(113);
+        var hh=ReminderNumber(Fmt.Hour12(db.ReminderMinute/60),true);
+        var mm=ReminderNumber(db.ReminderMinute%60,false);
+        H(half,hh.M(9),T(":",19,Ink,true,true).Align().M(5,0,5),mm).M(8,0,17).Into(head,2);
+        var enabled=Switch(old.Enabled,_=>{},"启用每日未关机邮件").Into(head,3);
         Card(head,16).Into(stack);
         var form=V();
         var from=Input(old.Account,"发件邮箱");
@@ -94,24 +99,54 @@ public sealed partial class Shell
         test.Into(buttons,1);
         Btn("保存设置",()=>{
             try{
-                var m=Read(false);db.Mail=m;
-                if(!Save()){db.Mail=old;Print("配置无法保存，请检查文件权限。",true);return;}
+                if(!TryReminderMinute(hh.Text,mm.Text,pm,out var minute)){
+                    Print("时间无效，小时请填 1 至 12，分钟请填 0 至 59。",true);return;
+                }
+                var m=Read(false);var previous=db.Mail;var previousTime=db.ReminderMinute;
+                db.Mail=m;db.ReminderMinute=minute;
+                if(!Save()){db.Mail=previous;db.ReminderMinute=previousTime;Print("配置无法保存，请检查文件权限。",true);return;}
                 secret.Clear();label.Text=m.Secret==""?"邮箱授权码":"邮箱授权码（已保存，留空沿用）";
-                Print("邮箱设置已保存。"+(m.Enabled?"已开启未关机提醒。":"未关机提醒已关闭。"));
+                Print("邮箱设置已保存。"+(m.Enabled?"每天 "+Fmt.Clock(DateTime.Today.AddMinutes(minute))+" 检查是否仍开机。":"未关机提醒已关闭。"));
             }catch(Exception ex){Print(MailOptions.Reason(ex),true);}
         },"main","check",135,41).M(12).Into(buttons,2);
         buttons.M(0,17).Into(form);
         Card(form,19).M(0,15).Into(stack);
+        DatabaseCard(()=>Read(true)).M(0,15).Into(stack);
         return stack;
+    }
+
+    internal static bool TryReminderMinute(string hour,string minute,bool pm,out int result)
+    {
+        result=0;
+        if(!int.TryParse(hour,out int h)||h is <1 or >12||!int.TryParse(minute,out int m)||m is <0 or >59)return false;
+        result=Fmt.Hour24(h,pm)*60+m;return true;
+    }
+    static TextBox ReminderNumber(int initial,bool hour)
+    {
+        var field=Number(initial,hour?"提醒小时":"提醒分钟").Sized(46,40);
+        field.FontSize=19;field.ToolTip=hour?"输入 1 至 12，可用上下键调整":"输入 0 至 59，可用上下键调整";
+        field.PreviewMouseLeftButtonDown+=(_,e)=>{
+            if(field.IsKeyboardFocusWithin)return;
+            field.Focus();field.SelectAll();e.Handled=true;
+        };
+        field.PreviewKeyDown+=(_,e)=>{
+            if(e.Key is not (Key.Up or Key.Down))return;
+            int min=hour?1:0,range=hour?12:60;
+            if(!int.TryParse(field.Text,out int current))current=initial;
+            field.Text=(min+(Math.Clamp(current-min,0,range-1)+range+(e.Key==Key.Up?1:-1))%range).ToString("00");
+            field.SelectAll();e.Handled=true;
+        };
+        return field;
     }
 
     FrameworkElement History()
     {
         var outer=Rows(47,0);
-        var bar=Cols(0,-1,-1);
-        T($"共 {db.History.Count} 条  ·  最多保留 500 条记录",13,Muted).Into(bar);
-        Btn("导出记录",Export,"link","download",110,34,13).Into(bar,1);
-        Btn("清空",()=>{if(Ask("清空记录","将清空本机的运行记录，无法恢复。")){db.History.Clear();Save();Navigate(3);}},"muted","trash",78,34,13).Into(bar,2);
+        var bar=Cols(-1,0,-1,-1);
+        Btn("返回软件设置",()=>Navigate(4),"soft","prev",128,34,13).Into(bar);
+        T($"共 {db.History.Count} 条  ·  最多保留 500 条记录",13,Muted).M(16).Into(bar,1);
+        Btn("导出记录",Export,"link","download",110,34,13).Into(bar,2);
+        Btn("清空",()=>{if(Ask("清空记录","将清空本机的运行记录，无法恢复。")){db.History.Clear();Save();Navigate(3);}},"muted","trash",78,34,13).Into(bar,3);
         bar.M(0,0,0,10).Into(outer);
         var list=V();
         foreach(var log in db.History) {

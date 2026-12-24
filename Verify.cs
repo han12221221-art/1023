@@ -90,7 +90,10 @@ internal static partial class Verify
         sample.Plans.Clear();sample.Plans.Add(a);
         Draw(win.MonitorSheet(new[]{new DesktopScreen("外接显示器","DISPLAY1","test",5,new IntPtr(1))}),"monitor-test");
         win.OpenForTest(7);
-        Assert(new[]{"屏幕录制","提取文字","关闭本地屏幕","开启屏幕"}.All(Choices(win).Contains)&&!Choices(win).Contains("滚动截图"),"recorder and local display controls replace separate scrolling tile");
+        Assert(new[]{"屏幕录制","提取文字","开始截图","截图翻译"}.All(Choices(win).Contains)&&
+            !new[]{"关闭本地屏幕","开启屏幕","Windows 自带截图工具","滚动截图","运行记录"}.Any(Choices(win).Contains),"toolbox has only capture and four tools");
+        win.OpenForTest(0);
+        Assert(new[]{"关闭本地屏幕","开启屏幕","提醒设置"}.All(Choices(win).Contains),"monitor is under shutdown guard");
         var import=win.ImportWindow();
         Draw(import,"import");
         Assert(Choices(import).Contains("QQ 邮箱直连")&&Choices(import).Contains("本地 .ics 文件"),"QQ and file import entries");
@@ -98,6 +101,7 @@ internal static partial class Verify
         win.OpenForTest(0);Draw(win,"deferred");
         a.SetDue(now.AddMinutes(5),now);
         Draw(new Alarm(a,true,_=>throw new Exception()),"alert");
+        Version16(dir,Assert,Draw,Choices);
         output.WriteLine("PASS "+passed+" total");
         return 0;
     }

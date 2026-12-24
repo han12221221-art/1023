@@ -50,7 +50,7 @@ public sealed partial class Shell
         db.CaptureShortcut=Math.Clamp(db.CaptureShortcut,0,3);
         try{
             hotkey=new ClipHotkey(()=>Dispatcher.InvokeAsync(()=>BeginClip()));
-            if(!hotkey.Bind(db.CaptureShortcut))Bubble(KeyName+" 可能已被微信等程序占用，请在软件设置中重试或换键。");
+            if(!hotkey.Bind(db.CaptureShortcut))Bubble(KeyName+" 可能已被其他程序占用，请在小工具中点击快捷键重试或换键。");
         }catch{Bubble("快捷键不可用，仍可从小工具或托盘截图。");}
     }
     void CloseTools()
@@ -64,20 +64,6 @@ public sealed partial class Shell
         if(simulated)return;
         try{using var p=Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"calc.exe")){UseShellExecute=true});}
         catch{Toast("未能打开计算器，请检查 Windows 计算器是否可用。");}
-    }
-    async void SystemClip()
-    {
-        if(simulated||waitingClip||capture!=null)return;
-        bool restore=IsVisible;
-        waitingClip=true;
-        try{
-            if(restore)Hide();
-            await Task.Delay(220);
-            if(quitting)return;
-            using var p=Process.Start(new ProcessStartInfo("ms-screenclip:"){UseShellExecute=true});
-            if(restore)Bubble("系统截图结束后，可从托盘打开私人定制。");
-        }catch{if(restore&&!quitting)Restore();Toast("请检查 Windows 截图工具是否可用。");}
-        finally{waitingClip=false;}
     }
     [StructLayout(LayoutKind.Explicit,Size=40)] // INPUT on Windows x64
     struct KeyInput {
@@ -142,28 +128,30 @@ public sealed partial class Shell
     }
     FrameworkElement ToolsHome()
     {
-        var pageRoot=Rows(202,51,0,12,0,86);
+        var pageRoot=Rows(172,51,0,12,0);
         var hero=new Grid();
         var cover=Card(hero);cover.Background=Grad("#EFF6FF","#D9EBFF",20);cover.BorderBrush=B("#C9E1FF");cover.Into(pageRoot);
         new ClipArt().Into(hero);
         var shortcut=H();
         if(Conflict){
-            Btn("快捷键被占用 · 去处理",()=>Navigate(4),"link","keyboard",186,34,13).Into(shortcut);
+            Btn("快捷键被占用 · 去处理",ChooseShortcut,"link","keyboard",186,34,13).Into(shortcut);
         }else if(db.CaptureShortcut!=3){
+            var keys=H();
             foreach(var s in KeyName.Split(" + ")){
-                if(shortcut.Children.Count>0)T("+",13,"#758DB5",true).M(5,0,5).Into(shortcut);
+                if(keys.Children.Count>0)T("+",13,"#758DB5",true).M(5,0,5).Into(keys);
                 var key=Box(T(s,13,"#395478",true,true).Align(),"#FAFEFF",6,0,"#CFDFF5");
-                key.Padding=new(9,4,9,5);key.Into(shortcut);
+                key.Padding=new(9,4,9,5);key.Into(keys);
             }
-        }else Btn("开启快捷键",()=>Navigate(4),"link","keyboard",128,34).Into(shortcut);
+            var keyButton=Btn("",ChooseShortcut).Tip("点击更改截图快捷键").Into(shortcut);
+            keyButton.Padding=new(3);keyButton.Content=keys;
+        }else Btn("开启快捷键",ChooseShortcut,"link","keyboard",128,34).Into(shortcut);
         var cta=Btn("开始截图",()=>BeginClip(EntryMode.Select,true),"main","capture",139,44,16);
         V(T("屏幕截图",25,Ink,true),T("框选后标注、打码或置顶，完成后按 Ctrl + V 粘贴",13,"#49678F").M(0,9),
-            H(cta,shortcut.M(17)).M(0,22),
-            Btn("Windows 自带截图工具",SystemClip,"link","tray",176,28,12).Align(HorizontalAlignment.Left).M(-8,10))
-            .Align(HorizontalAlignment.Left).M(26,5).Into(hero);
+            H(cta,shortcut.M(14)).M(0,22))
+            .Align(HorizontalAlignment.Left).M(26).Into(hero);
         var caption=Cols(0,-1);
         T("常用工具",16,Ink,true).Into(caption);
-        Btn("快捷键与 AI 设置",()=>Navigate(4),"link","settings",148,34,13).M(0,0,-7).Into(caption,1);
+        Btn("AI 设置",()=>Navigate(4),"link","settings",90,34,13).M(0,0,-7).Into(caption,1);
         caption.M(1,4).Into(pageRoot,0,1);
         var first=Cols(0,12,0);first.Into(pageRoot,0,2);
         var second=Cols(0,12,0);second.Into(pageRoot,0,4);
@@ -177,25 +165,28 @@ public sealed partial class Shell
             Card(b).Into(group,col);
         }
         Tool(first,0,"calc","计算器","打开 Windows 计算器","#146BF0","#E8F2FF",LaunchCalc);
-        Tool(first,2,"record","屏幕录制","Windows 录屏 · Win + Shift + R","#008976","#DCF8F1",RecordScreen);
+        Tool(first,2,"record","屏幕录制","Windows 自带截图工具","#008976","#DCF8F1",RecordScreen);
         Tool(second,0,"ocr","提取文字","原位选字 · 拖选后直接复制","#8452CD","#F1EBFF",()=>BeginClip(EntryMode.Read,true));
         Tool(second,2,"translate","截图翻译","中英离线互译 · 图片原位显示","#CB7213","#FFF1DC",()=>BeginClip(EntryMode.Translate,true));
+        return pageRoot;
+    }
+    FrameworkElement MonitorCard()
+    {
         var monitor=Cols(-1,0,-1,-1);
         IconBox("monitor","#2467CC","#E6F1FF",38).M(0,0,12).Into(monitor);
         V(T("本地显示器",15,Ink,true),T("仅控制已验证的实体屏幕，主机保持运行",12,Muted).M(0,4)).Align(HorizontalAlignment.Left).Into(monitor,1);
         Btn("关闭本地屏幕",TurnOff,"outline","",125,37,13).Into(monitor,2);
         Btn("开启屏幕",TurnOn,"soft","",93,37,13).M(9).Into(monitor,3);
-        var screenCard=Card(monitor,14);screenCard.M(0,12).Into(pageRoot,0,5);
-        return pageRoot;
+        var screenCard=Card(monitor);screenCard.Padding=new(15,0,10,0);return screenCard;
     }
     FrameworkElement CapturePrefs()
     {
         var group=V();
         var row=Cols(-1,0,-1);
-        IconBox("keyboard",Blue,"#EDF5FF",37).M(0,0,14).Into(row);
-        V(T("截图快捷键",14,Ink,true),
-          T(Conflict?"快捷键被占用，请先修改微信等程序的快捷键，或换一组。":"全局生效，Windows 原有的 Win + Shift + S 仍可使用。",12,Conflict?Red:Muted).M(0,4)).Align(HorizontalAlignment.Left).Into(row,1);
-        Btn(Conflict?"重试 / 换键":db.CaptureShortcut==3?"已关闭":KeyName,ChooseShortcut,"outline","",150,36,13).Into(row,2);
+        IconBox("log",Blue,"#EDF5FF",37).M(0,0,14).Into(row);
+        V(T("运行记录",14,Ink,true),
+          T("查看计划执行、提醒和邮件发送记录。",12,Muted).M(0,4)).Align(HorizontalAlignment.Left).Into(row,1);
+        Btn("查看记录",()=>Navigate(3),"outline","next",106,36,13).Into(row,2);
         row.Sized(double.NaN,69).Into(group);Rule().Into(group);
         var ai=Cols(-1,0,-1,-1);
         IconBox("spark","#734FDA","#F2ECFF",37).M(0,0,14).Into(ai);
@@ -229,7 +220,7 @@ public sealed partial class Shell
             }
             db.CaptureShortcut=choice;
             if(!Save()){db.CaptureShortcut=last;hotkey.Bind(last);return;}
-            dlg.Close();Navigate(4);Toast(choice==3?"截图快捷键已关闭":"截图快捷键已生效");
+            dlg.Close();Navigate(ToolsPage);Toast(choice==3?"截图快捷键已关闭":"截图快捷键已生效");
         },"main","check",146,39).Align(HorizontalAlignment.Right).M(0,16).Into(dlg.Form);
         dlg.ShowDialog();
     }

@@ -147,8 +147,12 @@ public sealed partial class Shell
         var repeat=note.Repeat;
         var message=Wrap("",12,Muted);
         var cycles=V(T("重复",13,Muted).M(0,0,0,7));
+        int days=note.DaysMask;
+        bool pickedDays=note.Repeat==Pattern.每周;
+        var weekdayRow=Cols(0,0,0,0,0,0,0);
         if(!modes.Contains(repeat))Wrap("原有重复方式为「"+repeat+"」，不重新选择则保留。",12,Teal).Into(cycles);
         Well(Selector(modes.Select(x=>x.ToString()).ToArray(),Array.IndexOf(modes,repeat),i=>{repeat=modes[i];SyncTime();})).Into(cycles);
+        weekdayRow.M(0,9).Into(cycles);
         var kind=Well(Selector(new[]{"时间点","全天"},allDay?1:0,i=>{
             allDay=i==1;
             if(!date.SelectedDate.HasValue)date.SelectedDate=DateTime.Today;
@@ -158,9 +162,23 @@ public sealed partial class Shell
             bool hasDate=date.SelectedDate.HasValue;
             time.Visibility=hasDate&&!allDay?Visibility.Visible:Visibility.Collapsed;
             cycles.Visibility=hasDate?Visibility.Visible:Visibility.Collapsed;
+            weekdayRow.Visibility=repeat==Pattern.每周?Visibility.Visible:Visibility.Collapsed;
+            message.Foreground=B(Muted);
             if(date.SelectedDate is not {} d){message.Text="未设置日期，仅在“全部”中显示。";return;}
+            if(repeat==Pattern.每周){
+                if(!pickedDays)days=Memo.WeekBit(d);
+                weekdayRow.Children.Clear();
+                for(int i=0;i<7;i++){
+                    int bit=1<<i;
+                    var dayButton=Btn("周"+"一二三四五六日"[i],()=>{
+                        pickedDays=true;days^=bit;SyncTime();
+                    },(days&bit)!=0?"main":"muted","",58,33,13);
+                    dayButton.Into(weekdayRow,i);
+                }
+                if(days==0){message.Foreground=B(Red);message.Text="请至少选择一周中的一天。";return;}
+            }
             string prefix=repeat switch{
-                Pattern.每周=>"每周"+"一二三四五六日"[((int)d.DayOfWeek+6)%7]+"，",
+                Pattern.每周=>Memo.WeekLabel(days)+"，",
                 Pattern.每月=>$"每月 {d.Day} 日"+(d.Day>28?"，无此日期的月份跳过":"")+"，",_=>""
             };
             message.Text=prefix+(allDay?"全天显示，不弹窗。":"到点弹窗提醒。");
@@ -191,7 +209,8 @@ public sealed partial class Shell
                 }
                 at=at.Value.AddHours(Fmt.Hour24(hour,pm)).AddMinutes(minute);
             }
-            note.Schedule(at,allDay,repeat);
+            if(at!=null&&repeat==Pattern.每周&&days==0){SyncTime();return;}
+            note.Schedule(at,allDay,repeat,days);
             if(old!=null&&old.When==note.When&&old.Repeat==note.Repeat&&old.AllDay==note.AllDay){
                 note.CompletedDays=new(old.CompletedDays);note.LastShown=old.LastShown;note.Done=old.Done;
             }

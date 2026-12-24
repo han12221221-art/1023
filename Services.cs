@@ -20,6 +20,7 @@ public static class Disk
            p.Repeat==Pattern.空闲&&(!p.IdleLock||p.IdleMinutes<1) || p.Enabled && p.Due==default || !p.Reminder && p.Lead is <10 or >900) ||
            result.Plans.Select(x=>x.Id).Distinct().Count()!=result.Plans.Count)
             throw new InvalidDataException("计划数据不完整");
+        if(result.ReminderMinute is <0 or >=1440)result.ReminderMinute=23*60;
         foreach(var p in result.Plans){
             if(p.Repeat==Pattern.工作日){p.Repeat=Pattern.每周;p.Days=31;}
             if(p.Reminder)continue;
@@ -68,19 +69,22 @@ public sealed class MailOptions
         if(!MailboxAddress.TryParse(Account,out _)||!MailboxAddress.TryParse(Receiver,out _)) throw new ArgumentException("请填写完整的发件邮箱和收件邮箱。");
         if(string.IsNullOrWhiteSpace(Secret)) throw new ArgumentException("请填写邮箱的 SMTP 授权码。");
     }
-    internal MimeMessage Message(string title,string text)
+    internal MimeMessage Message(string title,string text,byte[]? backup=null)
     {
         Check();
         var msg=new MimeMessage();
         msg.From.Add(MailboxAddress.Parse(Account)); msg.To.Add(MailboxAddress.Parse(Receiver));
-        msg.Subject="私人定制 · "+title;
-        msg.Body=new TextPart("plain"){ Text=text+"\r\n\r\n"+Fmt.Stamp(DateTime.Now) };
+        msg.Subject=backup==null?"私人定制 · "+title:title;
+        var body=new BodyBuilder{TextBody=text+"\r\n\r\n"+Fmt.Stamp(DateTime.Now)};
+        if(backup!=null)
+            body.Attachments.Add(BackupFile.Name,backup,new ContentType("application","octet-stream"));
+        msg.Body=body.ToMessageBody();
         return msg;
     }
-    public async Task Send(string title,string text)
+    public async Task Send(string title,string text,byte[]? backup=null)
     {
-        var msg=Message(title,text);
-        using var cancel=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var msg=Message(title,text,backup);
+        using var cancel=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(backup==null?25:120));
         using var smtp=new MailKit.Net.Smtp.SmtpClient(){Timeout=15000};
         var ct=cancel.Token;
         await smtp.ConnectAsync(Host,Port,Ssl?SecureSocketOptions.SslOnConnect:SecureSocketOptions.StartTls,ct);
@@ -130,19 +134,22 @@ public sealed class Pomodoro
 {
     public bool Rest, Running, OnHold;
     public DateTime Until;
-    public int Total, Remaining;
+    public int Total;
+    TimeSpan remaining;
     public void Begin(bool rest,int minutes,DateTime now)
     {
-        Rest=rest; Total=Remaining=minutes*60; Until=now.AddSeconds(Total); Running=true; OnHold=false;
+        Rest=rest; Total=minutes*60;remaining=TimeSpan.FromSeconds(Total);
+        Until=now+remaining; Running=true; OnHold=false;
     }
     public void Toggle(DateTime now)
     {
         if(!Running)return;
-        if(OnHold) Until=now.AddSeconds(Remaining);
-        else Remaining=Left(now);
+        if(OnHold) Until=now+remaining;
+        else remaining=TimeSpan.FromSeconds(Seconds(now));
         OnHold=!OnHold;
     }
-    public int Left(DateTime now) => !Running||OnHold ? Remaining : Math.Max(0,(int)Math.Ceiling((Until-now).TotalSeconds));
+    public double Seconds(DateTime now)=>Math.Clamp((!Running||OnHold?remaining:Until-now).TotalSeconds,0,Total);
+    public int Left(DateTime now) => (int)Math.Ceiling(Seconds(now));
     public void Reset() { Running=OnHold=false; }
     public bool Tick(DateTime now,Config data)
     {
